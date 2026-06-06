@@ -9,30 +9,22 @@ passport.use(
       clientSecret: process.env.GOOGLE_CLIENT_SECRET,
       callbackURL: "/api/google/callback",
     },
-
     async (accessToken, refreshToken, profile, done) => {
       try {
         const email = profile.emails[0].value;
 
-        let user = await User.findOne({
-          where: { email },
-        });
+        let user = await User.findOne({ where: { email } });
 
-        // if (user) {
-        //   return done(null, user);
-        // }
         if (user) {
-          // User exists but Google not linked yet
-
+          // ✅ User exists — link Google if not already linked
+          // but NEVER touch the provider field
           if (!user.google_id) {
-            user.google_id = profile.id;
-
-            await user.save();
+            await user.update({ google_id: profile.id });
           }
-
           return done(null, user);
         }
 
+        // ✅ Brand new user via Google — set provider: "google" only here
         user = await User.create({
           first_name: profile.name.givenName,
           last_name: profile.name.familyName,
@@ -44,7 +36,7 @@ passport.use(
 
         return done(null, user);
       } catch (error) {
-        done(error, null);
+        return done(error, null);
       }
     },
   ),

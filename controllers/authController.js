@@ -667,7 +667,7 @@ export const googleAuthCallback = async (req, res) => {
     const hashedRefreshToken = hashToken(refreshToken);
 
     await user.update({
-      provider: "google",
+      // provider: "google",
       is_email_verified: true,
       refresh_token_hash: hashedRefreshToken,
       refresh_token_expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
@@ -866,34 +866,117 @@ export const resetPassword = async (req, res) => {
   }
 };
 
+// export const changePassword = async (req, res) => {
+//   try {
+//     const { currentPassword, newPassword } = req.body;
+
+//     const user = await User.findByPk(req.user.id);
+
+//     const isMatch = await bcrypt.compare(currentPassword, user.password);
+
+//     if (!isMatch) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Current password incorrect",
+//       });
+//     }
+
+//     const hashedPassword = await bcrypt.hash(newPassword, 12);
+
+//     await user.update({
+//       password: hashedPassword,
+//     });
+
+//     return res.status(200).json({
+//       success: true,
+//       message: "Password changed successfully",
+//     });
+//   } catch (error) {
+//     console.error(error);
+
+//     return res.status(500).json({
+//       success: false,
+//       message: "Something went wrong",
+//     });
+//   }
+// };
+
 export const changePassword = async (req, res) => {
   try {
     const { currentPassword, newPassword } = req.body;
 
-    const user = await User.findByPk(req.user.id);
-
-    const isMatch = await bcrypt.compare(currentPassword, user.password);
-
-    if (!isMatch) {
+    // ==========================
+    // Basic Validation
+    // ==========================
+    if (!newPassword) {
       return res.status(400).json({
         success: false,
-        message: "Current password incorrect",
+        message: "New password is required",
       });
     }
 
-    const hashedPassword = await bcrypt.hash(newPassword, 12);
+    // ==========================
+    // Password Strength
+    // ==========================
+    const passwordRegex =
+      /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&]).{8,}$/;
+    if (!passwordRegex.test(newPassword)) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "Password must be at least 8 characters with uppercase, lowercase, number and special character",
+      });
+    }
 
-    await user.update({
-      password: hashedPassword,
-    });
+    // ==========================
+    // Fetch Fresh User From DB
+    // ==========================
+    // req.user may not have the password field — always fetch from DB
+    const user = await User.findByPk(req.user.id);
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    // ==========================
+    // Change vs Set-Up Flow
+    // ==========================
+    if (user.password) {
+      // User already has a password — require currentPassword
+      if (!currentPassword) {
+        return res.status(400).json({
+          success: false,
+          message: "Current password is required",
+        });
+      }
+
+      const isMatch = await bcrypt.compare(currentPassword, user.password);
+      if (!isMatch) {
+        return res.status(400).json({
+          success: false,
+          message: "Current password is incorrect",
+        });
+      }
+    }
+    // else: Google user setting a password for the first time — skip current password check
+
+    // ==========================
+    // Hash & Save
+    // ==========================
+    const hashedPassword = await bcrypt.hash(newPassword, 12);
+    await user.update({ password: hashedPassword });
 
     return res.status(200).json({
       success: true,
-      message: "Password changed successfully",
+      message: user.password
+        ? "Password changed successfully"
+        : "Password set up successfully",
     });
   } catch (error) {
-    console.error(error);
-
+    console.error("Change Password Error:", error);
     return res.status(500).json({
       success: false,
       message: "Something went wrong",
@@ -919,6 +1002,7 @@ export const getMe = async (req, res) => {
         is_email_verified: user.is_email_verified,
         last_login_at: user.last_login_at,
         createdAt: user.createdAt,
+        has_password: !!user.password, // ✅ boolean, never expose the hash
       },
     });
   } catch (error) {

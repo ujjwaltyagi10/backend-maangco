@@ -5,6 +5,8 @@ import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import authRoutes from "./routes/authRoute.js";
+import subscriptionRoute from "./routes/subscriptionRoute.js";
+import webhookRoutes from "./routes/webhookRoutes.js";
 import passport from "passport";
 import "./config/passport.js";
 
@@ -12,6 +14,7 @@ import "./config/passport.js";
 
 
 const app = express();
+app.use("/api/webhook", webhookRoutes); // keep it
 
 /*
 |--------------------------------------------------------------------------
@@ -83,6 +86,7 @@ app.get("/", (req, res) => {
 */
 
 app.use("/api", authRoutes);
+app.use("/subscription", subscriptionRoute);
 
 /*
 |--------------------------------------------------------------------------

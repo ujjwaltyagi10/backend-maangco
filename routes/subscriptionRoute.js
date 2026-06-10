@@ -1,0 +1,420 @@
+
+
+import express from "express";
+import Razorpay from "razorpay";
+import crypto from "crypto";
+import { Op } from "sequelize";
+import Subscription from "../models/Subscription.js";
+import User from "../models/User.js";
+import { protect } from "../middlewares/authMiddleware.js";
+import sendMail from "../utils/sendMail.js";
+
+const router = express.Router();
+
+const razorpay = new Razorpay({
+  key_id: process.env.RAZORPAY_KEY_ID,
+  key_secret: process.env.RAZORPAY_KEY_SECRET,
+});
+
+/*
+=========================================
+PLAN IDs — weekly only
+Create plans in: Razorpay Dashboard → Subscriptions → Plans
+=========================================
+*/
+const PLAN_IDS = {
+  monthly: "plan_T01Boh9qttoKuG",
+  yearly: "plan_T01CIwR3aOLUh8",
+};
+
+
+
+/*
+====================================================
+CREATE SUBSCRIPTION
+====================================================
+*/
+router.post("/create", protect, async (req, res) => {
+  try {
+    const { plan, billing } = req.body;
+    const userId = req.user.id;
+
+    // Validate plan
+    if (!plan || !["monthly", "yearly"].includes(plan)) {
+      return res.status(400).json({ error: "Invalid or missing plan" });
+    }
+
+    // Block if already active
+    const existing = await Subscription.findOne({
+      where: { userId, status: "active" },
+    });
+    if (existing) {
+      return res
+        .status(409)
+        .json({ error: "You already have an active subscription" });
+    }
+
+    // Fetch user early — used in all return paths
+    const user = await User.findByPk(userId);
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    const prefill = {
+      name: user.name,
+      email: user.email,
+      contact: user.phone || "",
+    };
+
+    // Reuse any existing "created" row for this user + plan + billing
+    const existingCreated = await Subscription.findOne({
+      where: { userId, plan, billing, status: "created" },
+    });
+
+    if (existingCreated) {
+      let rzSubReused = null;
+      try {
+        rzSubReused = await razorpay.subscriptions.fetch(
+          existingCreated.razorpaySubscriptionId,
+        );
+      } catch (_) {}
+
+      const reusableStatuses = ["created", "authenticated"];
+
+      if (rzSubReused && reusableStatuses.includes(rzSubReused.status)) {
+        return res.status(201).json({
+          subscriptionId: existingCreated.razorpaySubscriptionId,
+          keyId: process.env.RAZORPAY_KEY_ID,
+          prefill, // ✅ now included
+        });
+      }
+
+      await existingCreated.destroy();
+    }
+
+    // Resolve plan ID
+    
+    const planId = PLAN_IDS[plan];
+    if (!planId) {
+      return res.status(400).json({ error: "Plan not found" });
+    }
+
+    // 12 monthly cycles = 1 year
+    const totalCount = plan === "monthly" ? 120 : 10;
+
+
+    const rzSub = await razorpay.subscriptions.create({
+      plan_id: planId,
+      total_count: totalCount,
+      customer_notify: 1,
+      customer_id: user.razorpayCustomerId || undefined, // if you've stored it
+      notes: { userId, plan, billing },
+    });
+
+    await Subscription.create({
+      userId,
+      razorpaySubscriptionId: rzSub.id,
+      plan,
+      billing,
+      status: "created",
+    });
+
+    return res.status(201).json({
+      subscriptionId: rzSub.id,
+      keyId: process.env.RAZORPAY_KEY_ID,
+      prefill, // ← use the prefill const, not a new inline object
+    });
+  } catch (error) {
+    console.error(
+      "Create subscription error:",
+      error?.error?.description || error?.message || error,
+    );
+    return res
+      .status(500)
+      .json({ error: error?.error?.description || "Server error" });
+  }
+});
+
+/*
+====================================================
+VERIFY SUBSCRIPTION
+====================================================
+*/
+router.post("/verify", protect, async (req, res) => {
+  try {
+    const {
+      razorpay_subscription_id,
+      razorpay_payment_id,
+      razorpay_signature,
+    } = req.body;
+
+    if (
+      !razorpay_subscription_id ||
+      !razorpay_payment_id ||
+      !razorpay_signature
+    ) {
+      return res.status(400).json({ error: "Missing required fields" });
+    }
+
+    // Verify HMAC signature
+    const expectedSignature = crypto
+      .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+      .update(`${razorpay_payment_id}|${razorpay_subscription_id}`)
+      .digest("hex");
+
+    if (expectedSignature !== razorpay_signature) {
+      return res.status(400).json({ error: "Invalid payment signature" });
+    }
+
+    const [rzSub, rzPayment] = await Promise.all([
+      razorpay.subscriptions.fetch(razorpay_subscription_id),
+      razorpay.payments.fetch(razorpay_payment_id),
+    ]);
+
+    console.log("rzSub:", JSON.stringify(rzSub, null, 2));
+    console.log("rzPayment:", JSON.stringify(rzPayment, null, 2));
+
+    // Fetch DB row to get billing cycle
+    const subRow = await Subscription.findOne({
+      where: { razorpaySubscriptionId: razorpay_subscription_id },
+    });
+
+    if (!subRow) {
+      return res.status(404).json({ error: "Subscription not found in DB" });
+    }
+
+    // Fallback date logic
+    const currentStart = rzSub.current_start
+      ? new Date(rzSub.current_start * 1000)
+      : rzPayment.created_at
+        ? new Date(rzPayment.created_at * 1000)
+        : new Date();
+
+    const currentEnd = rzSub.current_end
+      ? new Date(rzSub.current_end * 1000)
+      : (() => {
+          const d = new Date(currentStart);
+
+          if (subRow.plan === "monthly") {
+            d.setMonth(d.getMonth() + 1);
+          } else {
+            d.setFullYear(d.getFullYear() + 1);
+          }
+
+          return d;
+        })();
+
+    const chargeAt = rzSub.charge_at
+      ? new Date(rzSub.charge_at * 1000)
+      : currentEnd;
+
+    // Clean up abandoned "created" rows
+    await Subscription.destroy({
+      where: {
+        userId: req.user.id,
+        status: "created",
+        razorpaySubscriptionId: { [Op.ne]: razorpay_subscription_id },
+      },
+    });
+
+    // Activate
+    await Subscription.update(
+      {
+        status: "active",
+        // razorpayCustomerId: rzSub.customer_id,
+        razorpayCustomerId: rzSub.customer_id || rzPayment.customer_id || null,
+        currentStart,
+        currentEnd,
+        chargeAt,
+      },
+      { where: { razorpaySubscriptionId: razorpay_subscription_id } },
+    );
+
+    const user = await User.findByPk(req.user.id);
+
+    await sendMail({
+      to: user.email,
+      subject: `✅ Subscription Activated — LCAuth`,
+      html: `
+<div style="max-width:600px;margin:auto;background:#ffffff;border-radius:12px;border:1px solid #e5e5e5;font-family:Arial,sans-serif;overflow:hidden;box-shadow:0 4px 20px rgba(0,0,0,0.06);">
+  <div style="background:#111827;padding:25px;text-align:center;color:#ffffff;">
+    <h2 style="margin:0;font-size:22px;">🎉 Subscription Activated</h2>
+    <p style="margin:6px 0 0;font-size:14px;opacity:0.85;">Welcome to LCAuth</p>
+  </div>
+  <div style="padding:25px;">
+    <p style="font-size:14px;">Hi <strong>${user.name}</strong>,</p>
+    <p style="font-size:14px;line-height:1.6;">Your subscription has been successfully activated.</p>
+  </div>
+  <div style="padding:0 25px 25px;">
+    <table style="width:100%;border-collapse:collapse;font-size:14px;">
+      <tr><td style="padding:8px;border:1px solid #eee;"><strong>Plan</strong></td><td style="padding:8px;border:1px solid #eee;text-transform:capitalize;">${subRow.plan}</td></tr>
+      <tr><td style="padding:8px;border:1px solid #eee;"><strong>Billing</strong></td><td style="padding:8px;border:1px solid #eee;text-transform:capitalize;">${subRow.billing}</td></tr>
+      <tr><td style="padding:8px;border:1px solid #eee;"><strong>Next Renewal</strong></td><td style="padding:8px;border:1px solid #eee;">${currentEnd.toDateString()}</td></tr>
+    </table>
+  </div>
+  <div style="padding:20px;text-align:center;font-size:12px;color:#888;background:#f9fafb;">
+    This is an automated confirmation from <strong>LCAuth</strong>. Please do not reply.
+  </div>
+</div>`,
+    });
+
+    return res.json({ success: true });
+  } catch (error) {
+    console.error(
+      "Verify subscription error:",
+      error?.error?.description || error?.message || error,
+    );
+    return res
+      .status(500)
+      .json({ error: error?.error?.description || "Server error" });
+  }
+});
+
+/*
+====================================================
+GET MY SUBSCRIPTION
+====================================================
+*/
+router.get("/me", protect, async (req, res) => {
+  try {
+    const sub = await Subscription.findOne({
+      where: { userId: req.user.id },
+      order: [["createdAt", "DESC"]],
+    });
+
+    if (!sub) return res.json({ subscription: null });
+
+    const isActive =
+      sub.status === "active" &&
+      (!sub.currentEnd || new Date(sub.currentEnd) > new Date());
+
+    return res.json({
+      subscription: {
+        plan: sub.plan,
+        billing: sub.billing,
+        status: sub.status,
+        isActive,
+        expiresAt: sub.currentEnd,
+      },
+    });
+  } catch (error) {
+    console.error("Get subscription error:", error.message);
+    return res.status(500).json({ error: "Server error" });
+  }
+});
+
+
+
+/*
+====================================================
+REACTIVATE SUBSCRIPTION (HALTED → NEW SUBSCRIPTION)
+====================================================
+*/
+router.post("/reactivate", protect, async (req, res) => {
+  try {
+    const userId = req.user.id;
+
+    // 1. Find the halted subscription
+    const sub = await Subscription.findOne({
+      where: { userId, status: "halted" },
+      order: [["createdAt", "DESC"]],
+    });
+
+    if (!sub) {
+      return res.status(404).json({
+        error: "No halted subscription found to reactivate",
+      });
+    }
+
+    // 2. Fetch user early — needed for prefill + customer_id
+    const user = await User.findByPk(userId);
+    if (!user) return res.status(404).json({ error: "User not found" });
+
+    const prefill = {
+      name: user.name,
+      email: user.email,
+      contact: user.phone || "",
+    };
+
+    // 3. Reuse existing "created" row if user dismissed popup before paying
+    const existingCreated = await Subscription.findOne({
+      where: { userId, plan: sub.plan, billing: sub.billing, status: "created" },
+    });
+
+    if (existingCreated) {
+      // Verify it's still valid on Razorpay side
+      let rzSubReused = null;
+      try {
+        rzSubReused = await razorpay.subscriptions.fetch(
+          existingCreated.razorpaySubscriptionId,
+        );
+      } catch (_) {}
+
+      if (
+        rzSubReused &&
+        ["created", "authenticated"].includes(rzSubReused.status)
+      ) {
+        return res.status(201).json({
+          subscriptionId: existingCreated.razorpaySubscriptionId,
+          keyId: process.env.RAZORPAY_KEY_ID,
+          prefill,
+        });
+      }
+
+      // Stale on Razorpay side — destroy and recreate fresh
+      // await existingCreated.destroy();
+
+      // 🧹 Clean any leftover "created" rows before creating new one
+      await Subscription.destroy({
+        where: {
+          userId,
+          plan: sub.plan,
+          billing: sub.billing,
+          status: "created",
+        },
+      });
+    }
+
+    // 4. Resolve plan ID
+    const planId = PLAN_IDS[sub.plan];
+    if (!planId) {
+      return res.status(400).json({ error: "Plan not found" });
+    }
+
+    
+    const totalCount = sub.plan === "monthly" ? 120 : 10;
+
+    // 5. Create fresh Razorpay subscription
+    const rzSub = await razorpay.subscriptions.create({
+      plan_id: planId,
+      total_count: totalCount,
+      customer_notify: 1,
+      customer_id: user.razorpayCustomerId || undefined,
+      notes: { userId, plan: sub.plan, billing: sub.billing },
+    });
+
+    // 6. Save as "created" — webhook will update to "active" on payment success
+    //    Without this row, the webhook finds nothing and silently skips the update
+    await Subscription.create({
+      userId,
+      razorpaySubscriptionId: rzSub.id,
+      plan: sub.plan,
+      billing: sub.billing,
+      status: "created",
+    });
+
+    return res.status(201).json({
+      subscriptionId: rzSub.id,
+      keyId: process.env.RAZORPAY_KEY_ID,
+      prefill,
+    });
+  } catch (error) {
+    console.error(
+      "Reactivate subscription error:",
+      error?.error?.description || error?.message || JSON.stringify(error),
+    );
+    return res.status(500).json({
+      error: error?.error?.description || "Failed to reactivate subscription",
+    });
+  }
+});
+
+export default router;

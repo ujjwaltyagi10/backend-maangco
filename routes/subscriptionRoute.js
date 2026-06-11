@@ -273,33 +273,33 @@ router.post("/verify", protect, async (req, res) => {
 GET MY SUBSCRIPTION
 ====================================================
 */
-router.get("/me", protect, async (req, res) => {
-  try {
-    const sub = await Subscription.findOne({
-      where: { userId: req.user.id },
-      order: [["createdAt", "DESC"]],
-    });
+// router.get("/me", protect, async (req, res) => {
+//   try {
+//     const sub = await Subscription.findOne({
+//       where: { userId: req.user.id },
+//       order: [["createdAt", "DESC"]],
+//     });
 
-    if (!sub) return res.json({ subscription: null });
+//     if (!sub) return res.json({ subscription: null });
 
-    const isActive =
-      sub.status === "active" &&
-      (!sub.currentEnd || new Date(sub.currentEnd) > new Date());
+//     const isActive =
+//       sub.status === "active" &&
+//       (!sub.currentEnd || new Date(sub.currentEnd) > new Date());
 
-    return res.json({
-      subscription: {
-        plan: sub.plan,
-        billing: sub.billing,
-        status: sub.status,
-        isActive,
-        expiresAt: sub.currentEnd,
-      },
-    });
-  } catch (error) {
-    console.error("Get subscription error:", error.message);
-    return res.status(500).json({ error: "Server error" });
-  }
-});
+//     return res.json({
+//       subscription: {
+//         plan: sub.plan,
+//         billing: sub.billing,
+//         status: sub.status,
+//         isActive,
+//         expiresAt: sub.currentEnd,
+//       },
+//     });
+//   } catch (error) {
+//     console.error("Get subscription error:", error.message);
+//     return res.status(500).json({ error: "Server error" });
+//   }
+// });
 
 
 

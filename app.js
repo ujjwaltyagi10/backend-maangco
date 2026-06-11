@@ -9,6 +9,7 @@ import subscriptionRoute from "./routes/subscriptionRoute.js";
 import webhookRoutes from "./routes/webhookRoutes.js";
 import passport from "passport";
 import "./config/passport.js";
+import "./models/index.js";
 
 
 

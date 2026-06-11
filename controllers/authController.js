@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import User from "../models/User.js";
+import Subscription from "../models/Subscription.js";
 import sendMail from "../utils/sendMail.js";
 import {
   generateAccessToken,
@@ -984,11 +985,86 @@ export const changePassword = async (req, res) => {
   }
 };
 
-export const getMe = async (req, res) => {
-  try {
+// export const getMe = async (req, res) => {
+//   try {
 
     
-    const user = req.user;
+//     const user = req.user;
+
+//     return res.status(200).json({
+//       success: true,
+//       user: {
+//         id: user.id,
+//         first_name: user.first_name,
+//         last_name: user.last_name,
+//         email: user.email,
+//         role: user.role,
+//         provider: user.provider,
+//         is_email_verified: user.is_email_verified,
+//         last_login_at: user.last_login_at,
+//         createdAt: user.createdAt,
+//         has_password: !!user.password, // ✅ boolean, never expose the hash
+//       },
+//     });
+//   } catch (error) {
+//     console.error("Get Me Error:", error);
+
+//     return res.status(500).json({
+//       success: false,
+//       message: "Something went wrong",
+//     });
+//   }
+// };
+
+
+
+export const getMe = async (req, res) => {
+  try {
+    const user = await User.findByPk(req.user.id, {
+      attributes: [
+        "id",
+        "first_name",
+        "last_name",
+        "email",
+        "role",
+        "provider",
+        "is_email_verified",
+        "last_login_at",
+        "createdAt",
+        "password",
+      ],
+      include: [
+        {
+          model: Subscription,
+          as: "subscription",
+        },
+      ],
+    });
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
+    let subscriptionData = null;
+
+    if (user.subscription) {
+      const sub = user.subscription;
+
+      const isActive =
+        sub.status === "active" &&
+        (!sub.currentEnd || new Date(sub.currentEnd) > new Date());
+
+      subscriptionData = {
+        plan: sub.plan,
+        billing: sub.billing,
+        status: sub.status,
+        isActive,
+        expiresAt: sub.currentEnd,
+      };
+    }
 
     return res.status(200).json({
       success: true,
@@ -1002,8 +1078,9 @@ export const getMe = async (req, res) => {
         is_email_verified: user.is_email_verified,
         last_login_at: user.last_login_at,
         createdAt: user.createdAt,
-        has_password: !!user.password, // ✅ boolean, never expose the hash
+        has_password: !!user.password,
       },
+      subscription: subscriptionData,
     });
   } catch (error) {
     console.error("Get Me Error:", error);

@@ -7,6 +7,9 @@ import { Op } from "sequelize";
 import Subscription from "../models/Subscription.js";
 import User from "../models/User.js";
 import { protect } from "../middlewares/authMiddleware.js";
+import { paymentRateLimiter } from "../middlewares/authRateLimiter.js";
+import validate from "../middlewares/validate.js";
+import { createSubscriptionSchema, verifySubscriptionSchema } from "../validators/subscriptionValidators.js";
 import sendMail from "../utils/sendMail.js";
 
 const router = express.Router();
@@ -36,7 +39,7 @@ const PLAN_IDS = {
 CREATE SUBSCRIPTION
 ====================================================
 */
-router.post("/create", protect, async (req, res) => {
+router.post("/create", protect, paymentRateLimiter, validate(createSubscriptionSchema), async (req, res) => {
   try {
     const { plan, billing } = req.body;
     const userId = req.user.id;
@@ -140,7 +143,7 @@ router.post("/create", protect, async (req, res) => {
 VERIFY SUBSCRIPTION
 ====================================================
 */
-router.post("/verify", protect, async (req, res) => {
+router.post("/verify", protect, validate(verifySubscriptionSchema), async (req, res) => {
   try {
     const {
       razorpay_subscription_id,

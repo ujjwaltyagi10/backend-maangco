@@ -1,7 +1,16 @@
 import express from "express";
 import passport from "passport";
-import {authRateLimiter} from "../middlewares/authRateLimiter.js";
+import { authRateLimiter } from "../middlewares/authRateLimiter.js";
 import { protect } from "../middlewares/authMiddleware.js";
+import validate from "../middlewares/validate.js";
+import {
+  signupSchema,
+  loginSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
+  resendVerificationSchema,
+  changePasswordSchema,
+} from "../validators/authValidators.js";
 
 import {
   signup,
@@ -17,8 +26,6 @@ import {
   googleAuthCallback,
 } from "../controllers/authController.js";
 
-
-
 const router = express.Router();
 
 /*
@@ -27,18 +34,17 @@ const router = express.Router();
 |--------------------------------------------------------------------------
 */
 
-router.post("/signup", authRateLimiter, signup);
+router.post("/signup", authRateLimiter, validate(signupSchema), signup);
 
-router.post("/login",authRateLimiter, login);
+router.post("/login", authRateLimiter, validate(loginSchema), login);
 
 router.get("/verify-email/:token", verifyEmail);
 
-router.post("/resend-verification-email", authRateLimiter, resendVerificationEmail);
+router.post("/resend-verification-email", authRateLimiter, validate(resendVerificationSchema), resendVerificationEmail);
 
-router.post("/forgot-password", authRateLimiter, forgotPassword);
+router.post("/forgot-password", authRateLimiter, validate(forgotPasswordSchema), forgotPassword);
 
-router.post("/reset-password/:token", authRateLimiter, resetPassword);
-
+router.post("/reset-password/:token", authRateLimiter, validate(resetPasswordSchema), resetPassword);
 
 router.post("/refresh-token", refreshAccessToken);
 
@@ -50,9 +56,9 @@ router.post("/refresh-token", refreshAccessToken);
 
 router.post("/logout", logout);
 
-router.post("/change-password", protect, changePassword);
+router.post("/change-password", protect, validate(changePasswordSchema), changePassword);
 
-router.get("/me", protect , getMe);
+router.get("/me", protect, getMe);
 
 /*
 |--------------------------------------------------------------------------

@@ -36,25 +36,25 @@ export const getProgress = async (req, res) => {
   }
 };
 
+const VALID_TYPES = ["dsa", "system_design", "frontend", "roadmap"];
+const VALID_ACTIONS = ["solved", "bookmarked", "completed"];
+
 export const toggleProgress = async (req, res) => {
   try {
     const userId = req.user.id;
     const { questionType, questionId, action, active } = req.body;
 
-    const validTypes = ["dsa", "system_design", "frontend", "roadmap"];
-    const validActions = ["solved", "bookmarked", "completed"];
-
-    if (!validTypes.includes(questionType)) {
+    if (!VALID_TYPES.includes(questionType)) {
       return res.status(400).json({ success: false, message: "Invalid questionType." });
     }
-    if (!validActions.includes(action)) {
+    if (!VALID_ACTIONS.includes(action)) {
       return res.status(400).json({ success: false, message: "Invalid action." });
     }
     if (!questionId) {
       return res.status(400).json({ success: false, message: "questionId is required." });
     }
 
-    const qid = String(questionId);
+    const qid = String(questionId).slice(0, 200);
 
     if (active) {
       await UserProgress.upsert({ userId, questionType, questionId: qid, action });
@@ -65,6 +65,36 @@ export const toggleProgress = async (req, res) => {
     return res.status(200).json({ success: true });
   } catch (error) {
     console.error("toggleProgress error:", error);
+    return res.status(500).json({ success: false, message: "Failed to update progress." });
+  }
+};
+
+export const batchProgress = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { items } = req.body;
+
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ success: false, message: "items array is required." });
+    }
+    if (items.length > 100) {
+      return res.status(400).json({ success: false, message: "Maximum 100 items per batch." });
+    }
+
+    for (const item of items) {
+      const { questionType, questionId, action, active } = item;
+      if (!VALID_TYPES.includes(questionType) || !VALID_ACTIONS.includes(action) || !questionId) continue;
+      const qid = String(questionId).slice(0, 200);
+      if (active) {
+        await UserProgress.upsert({ userId, questionType, questionId: qid, action });
+      } else {
+        await UserProgress.destroy({ where: { userId, questionType, questionId: qid, action } });
+      }
+    }
+
+    return res.status(200).json({ success: true });
+  } catch (error) {
+    console.error("batchProgress error:", error);
     return res.status(500).json({ success: false, message: "Failed to update progress." });
   }
 };

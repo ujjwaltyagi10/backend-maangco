@@ -8,9 +8,11 @@ import authRoutes from "./routes/authRoute.js";
 import subscriptionRoute from "./routes/subscriptionRoute.js";
 import webhookRoutes from "./routes/webhookRoutes.js";
 import progressRoute from "./routes/progressRoute.js";
+import plansRoute from "./routes/plansRoute.js";
 import passport from "passport";
 import sequelize from "./config/database.js";
 import UserProgress from "./models/UserProgress.js";
+import { generalRateLimiter } from "./middlewares/authRateLimiter.js";
 import "./config/passport.js";
 import "./models/index.js";
 
@@ -102,14 +104,25 @@ app.get("/", (req, res) => {
   res.status(200).json({ success: true, message: "MAANGco API is running 🚀" });
 });
 
+app.get("/api/health", async (req, res) => {
+  const dbOk = await sequelize.authenticate().then(() => true).catch(() => false);
+  res.status(dbOk ? 200 : 503).json({
+    status: dbOk ? "ok" : "degraded",
+    db: dbOk ? "connected" : "unreachable",
+    ts: new Date().toISOString(),
+  });
+});
+
 /*
 |--------------------------------------------------------------------------
 | API Routes
 |--------------------------------------------------------------------------
 */
 
+app.use(generalRateLimiter);
 app.use("/api", authRoutes);
 app.use("/api/progress", progressRoute);
+app.use("/api/plans", plansRoute);
 app.use("/subscription", subscriptionRoute);
 
 /*

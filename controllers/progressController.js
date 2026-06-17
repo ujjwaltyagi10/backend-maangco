@@ -81,15 +81,40 @@ export const batchProgress = async (req, res) => {
       return res.status(400).json({ success: false, message: "Maximum 100 items per batch." });
     }
 
+    const toAdd = [];
+    const toRemove = [];
+
     for (const item of items) {
       const { questionType, questionId, action, active } = item;
       if (!VALID_TYPES.includes(questionType) || !VALID_ACTIONS.includes(action) || !questionId) continue;
       const qid = String(questionId).slice(0, 200);
       if (active) {
-        await UserProgress.upsert({ userId, questionType, questionId: qid, action });
+        toAdd.push({ userId, questionType, questionId: qid, action });
       } else {
-        await UserProgress.destroy({ where: { userId, questionType, questionId: qid, action } });
+        toRemove.push({ questionType, questionId: qid, action });
       }
+    }
+
+    // Single bulk upsert for all adds
+    if (toAdd.length > 0) {
+      await UserProgress.bulkCreate(toAdd, {
+        updateOnDuplicate: ["questionType"],
+      });
+    }
+
+    // Single bulk delete for all removes
+    if (toRemove.length > 0) {
+      const { Op } = await import("sequelize");
+      await UserProgress.destroy({
+        where: {
+          userId,
+          [Op.or]: toRemove.map(({ questionType, questionId, action }) => ({
+            questionType,
+            questionId,
+            action,
+          })),
+        },
+      });
     }
 
     return res.status(200).json({ success: true });

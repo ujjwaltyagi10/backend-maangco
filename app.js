@@ -84,6 +84,7 @@ app.use(helmet());
 app.use(
   cors({
     origin: [
+      "https://maangco.vercel.app",
       "https://maangco.com",
       "https://www.maangco.com",
       "http://localhost:5173",

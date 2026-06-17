@@ -1020,26 +1020,26 @@ export const changePassword = async (req, res) => {
 
 export const getMe = async (req, res) => {
   try {
-    const user = await User.findByPk(req.user.id, {
-      attributes: [
-        "id",
-        "first_name",
-        "last_name",
-        "email",
-        "role",
-        "provider",
-        "is_email_verified",
-        "last_login_at",
-        "createdAt",
-        "password",
-      ],
-      include: [
-        {
-          model: Subscription,
-          as: "subscription",
-        },
-      ],
-    });
+    const [user, activeSub] = await Promise.all([
+      User.findByPk(req.user.id, {
+        attributes: [
+          "id",
+          "first_name",
+          "last_name",
+          "email",
+          "role",
+          "provider",
+          "is_email_verified",
+          "last_login_at",
+          "createdAt",
+          "password",
+        ],
+      }),
+      Subscription.findOne({
+        where: { userId: req.user.id, status: "active" },
+        order: [["createdAt", "DESC"]],
+      }),
+    ]);
 
     if (!user) {
       return res.status(404).json({
@@ -1050,12 +1050,11 @@ export const getMe = async (req, res) => {
 
     let subscriptionData = null;
 
-    if (user.subscription) {
-      const sub = user.subscription;
+    if (activeSub) {
+      const sub = activeSub;
 
       const isActive =
-        sub.status === "active" &&
-        (!sub.currentEnd || new Date(sub.currentEnd) > new Date());
+        !sub.currentEnd || new Date(sub.currentEnd) > new Date();
 
       subscriptionData = {
         plan: sub.plan,

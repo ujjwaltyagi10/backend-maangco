@@ -28,8 +28,8 @@ Create plans in: Razorpay Dashboard → Subscriptions → Plans
 =========================================
 */
 const PLAN_IDS = {
-  monthly: "plan_T01Boh9qttoKuG",
-  yearly: "plan_T01CIwR3aOLUh8",
+  monthly: process.env.RAZORPAY_PLAN_MONTHLY,
+  yearly:  process.env.RAZORPAY_PLAN_YEARLY,
 };
 
 

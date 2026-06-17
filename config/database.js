@@ -4,25 +4,21 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
+const ssl = process.env.DB_SSL === "true"
+  ? { require: true, rejectUnauthorized: false }
+  : false;
+
 const sequelize = new Sequelize(
   process.env.DB_NAME,
   process.env.DB_USER,
   process.env.DB_PASS,
   {
     host: process.env.DB_HOST,
-    port: process.env.DB_PORT,
+    port: Number(process.env.DB_PORT) || 6543,
     dialect: "postgres",
     dialectModule: pg,
     logging: false,
-    dialectOptions:
-      process.env.DB_SSL === "true"
-        ? {
-            ssl: {
-              require: true,
-              rejectUnauthorized: false,
-            },
-          }
-        : {}, // <-- NO SSL AT ALL when DB_SSL=false
+    dialectOptions: ssl ? { ssl } : {},
   },
 );
 

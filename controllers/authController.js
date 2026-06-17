@@ -27,7 +27,7 @@ export const signup = async (req, res) => {
     }
 
     // ==========================
-    // Email Validation .. 
+    // Email Validation
     // ==========================
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

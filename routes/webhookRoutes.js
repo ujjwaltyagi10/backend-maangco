@@ -7,7 +7,7 @@ import sendMail from "../utils/sendMail.js";
 const router = express.Router();
 
 const WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET;
-const APP_URL = process.env.APP_URL || "https://prep-doc-sigma.vercel.app";
+const APP_URL = process.env.CLIENT_URL || "https://maangco.vercel.app";
 
 // ── Fire-and-forget email helper ──────────────────────────────
 async function notify(userId, subject, html) {
@@ -220,7 +220,7 @@ router.post(
       //   return res.json({ status: "ok" });
       // }
 
-      const subscription = await Subscription.findOne({
+      let subscription = await Subscription.findOne({
         where: { razorpaySubscriptionId },
       });
 

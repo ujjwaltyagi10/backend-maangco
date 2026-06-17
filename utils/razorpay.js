@@ -1,9 +1,15 @@
-// utils/razorpay.js
 import Razorpay from "razorpay";
 
-const razorpay = new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID,
-  key_secret: process.env.RAZORPAY_SECRET,
-});
+let _instance = null;
 
-export default razorpay;
+function getRazorpay() {
+  if (!_instance) {
+    _instance = new Razorpay({
+      key_id: process.env.RAZORPAY_KEY_ID,
+      key_secret: process.env.RAZORPAY_KEY_SECRET,
+    });
+  }
+  return _instance;
+}
+
+export default getRazorpay;

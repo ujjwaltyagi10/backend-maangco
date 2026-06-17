@@ -11,10 +11,12 @@ import sendMail from "../utils/sendMail.js";
 
 const router = express.Router();
 
-const razorpay = new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID,
-  key_secret: process.env.RAZORPAY_KEY_SECRET,
-});
+let _rzp = null;
+function getRzp() {
+  if (!_rzp) _rzp = new Razorpay({ key_id: process.env.RAZORPAY_KEY_ID, key_secret: process.env.RAZORPAY_KEY_SECRET });
+  return _rzp;
+}
+const razorpay = new Proxy({}, { get: (_, prop) => getRzp()[prop] });
 
 /*
 =========================================

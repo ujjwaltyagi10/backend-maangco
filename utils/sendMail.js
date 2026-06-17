@@ -1,29 +1,31 @@
-import { Resend } from "resend";
+import axios from "axios";
 import dotenv from "dotenv";
 dotenv.config();
 
-const resend = new Resend(process.env.RESEND_API_KEY);
-
 const sendMail = async ({ to, subject, html }) => {
   try {
-    if (!to) {
-      throw new Error("Recipient email is missing.");
-    }
+    if (!to) throw new Error("Recipient email is missing.");
 
-    const { data, error } = await resend.emails.send({
-      from: `MAANGco <${process.env.SENDER_EMAIL}>`,
-      to: [to],
-      subject,
-      html,
-    });
+    const response = await axios.post(
+      "https://api.brevo.com/v3/smtp/email",
+      {
+        sender: { name: "MAANGco", email: process.env.SENDER_EMAIL },
+        to: [{ email: to }],
+        subject,
+        htmlContent: html,
+      },
+      {
+        headers: {
+          "api-key": process.env.BREVO_API_KEY,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+      },
+    );
 
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    return data;
+    return response.data;
   } catch (error) {
-    console.error("Resend email error:", error?.message || error);
+    console.error("Brevo email error:", error?.response?.data || error.message);
     throw new Error("Email sending failed");
   }
 };

@@ -9,9 +9,15 @@ import subscriptionRoute from "./routes/subscriptionRoute.js";
 import webhookRoutes from "./routes/webhookRoutes.js";
 import progressRoute from "./routes/progressRoute.js";
 import plansRoute from "./routes/plansRoute.js";
+import questionsRoute from "./routes/questionsRoute.js";
 import passport from "passport";
 import sequelize from "./config/database.js";
 import UserProgress from "./models/UserProgress.js";
+import DsaQuestion from "./models/DsaQuestion.js";
+import SystemDesignQuestion from "./models/SystemDesignQuestion.js";
+import FrontendQuestion from "./models/FrontendQuestion.js";
+import RoadmapWeek from "./models/RoadmapWeek.js";
+import RoadmapDay from "./models/RoadmapDay.js";
 import { generalRateLimiter } from "./middlewares/authRateLimiter.js";
 import "./config/passport.js";
 import "./models/index.js";
@@ -24,11 +30,21 @@ const app = express();
 |--------------------------------------------------------------------------
 */
 
+const syncTable = (model) =>
+  model.sync().catch((err) => {
+    if (err.parent?.code !== "42P07") throw err;
+  });
+
 const _dbInit = sequelize
   .authenticate()
-  .then(() => UserProgress.sync().catch((err) => {
-    if (err.parent?.code !== "42P07") throw err;
-  }))
+  .then(() => Promise.all([
+    syncTable(UserProgress),
+    syncTable(DsaQuestion),
+    syncTable(SystemDesignQuestion),
+    syncTable(FrontendQuestion),
+    syncTable(RoadmapWeek),
+    syncTable(RoadmapDay),
+  ]))
   .then(() => console.log("✅ Database ready"))
   .catch((err) => {
     console.error("❌ Database init failed:", err.message);
@@ -123,6 +139,7 @@ app.use(generalRateLimiter);
 app.use("/api", authRoutes);
 app.use("/api/progress", progressRoute);
 app.use("/api/plans", plansRoute);
+app.use("/api/questions", questionsRoute);
 app.use("/subscription", subscriptionRoute);
 
 /*

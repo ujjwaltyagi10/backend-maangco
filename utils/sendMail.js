@@ -1,38 +1,30 @@
-import axios from "axios";
+import { Resend } from "resend";
 import dotenv from "dotenv";
 dotenv.config();
 
+const resend = new Resend(process.env.RESEND_API_KEY);
+
 const sendMail = async ({ to, subject, html }) => {
   try {
-    console.log("📧 Sending email via Bravo API:", { to, subject });
-
     if (!to) {
-      console.error("❌ No recipient email address provided.");
       throw new Error("Recipient email is missing.");
     }
 
-    const response = await axios.post(
-      "https://api.brevo.com/v3/smtp/email",
-      {
-        sender: { name: "LCAuth", email: process.env.SENDER_EMAIL },
-        to: [{ email: to }],
-        subject,
-        htmlContent: html,
-      },
-      {
-        headers: {
-          "api-key": process.env.BRAVO_API_KEY,
-          "Content-Type": "application/json",
-          Accept: "application/json",
-        },
-      }
-    );
+    const { data, error } = await resend.emails.send({
+      from: `MAANGco <${process.env.SENDER_EMAIL}>`,
+      to: [to],
+      subject,
+      html,
+    });
 
-    console.log("✅ Email sent:", response.data);
-    return response.data;
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    return data;
   } catch (error) {
-    console.error("❌ Bravo API Email Error:", error?.response?.data || error);
-    throw new Error("Email sending failed via Bravo API");
+    console.error("Resend email error:", error?.message || error);
+    throw new Error("Email sending failed");
   }
 };
 

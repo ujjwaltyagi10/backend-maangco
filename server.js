@@ -3,6 +3,7 @@
 import dotenv from "dotenv";
 import app from "./app.js";
 import sequelize from "./config/database.js";
+import UserProgress from "./models/UserProgress.js";
 
 dotenv.config();
 
@@ -19,7 +20,13 @@ async function startServer() {
     await sequelize.authenticate();
 
     console.log("✅ PostgreSQL Connected Successfully");
-    await sequelize.sync({ alter: true });
+    // Only sync new tables — existing tables (users, subscriptions) are already correct.
+    // Catch "already exists" (42P07) errors — Sequelize doesn't use IF NOT EXISTS for indexes.
+    try {
+      await UserProgress.sync();
+    } catch (err) {
+      if (err.parent?.code !== "42P07") throw err;
+    }
 
     console.log("✅ Database Synced Successfully");
 

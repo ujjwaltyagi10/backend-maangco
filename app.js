@@ -7,15 +7,47 @@ import cookieParser from "cookie-parser";
 import authRoutes from "./routes/authRoute.js";
 import subscriptionRoute from "./routes/subscriptionRoute.js";
 import webhookRoutes from "./routes/webhookRoutes.js";
+import progressRoute from "./routes/progressRoute.js";
 import passport from "passport";
+import sequelize from "./config/database.js";
+import UserProgress from "./models/UserProgress.js";
 import "./config/passport.js";
 import "./models/index.js";
 
-
-
-
 const app = express();
-app.use("/api/webhook", webhookRoutes); // keep it
+
+/*
+|--------------------------------------------------------------------------
+| Database Initialization (lazy, cached per serverless instance)
+|--------------------------------------------------------------------------
+*/
+
+const _dbInit = sequelize
+  .authenticate()
+  .then(() => UserProgress.sync().catch((err) => {
+    if (err.parent?.code !== "42P07") throw err;
+  }))
+  .then(() => console.log("✅ Database ready"))
+  .catch((err) => {
+    console.error("❌ Database init failed:", err.message);
+    throw err;
+  });
+
+app.use(async (req, res, next) => {
+  try {
+    await _dbInit;
+    next();
+  } catch {
+    res.status(503).json({ success: false, message: "Service temporarily unavailable." });
+  }
+});
+
+/*
+|--------------------------------------------------------------------------
+| Webhook Route (must come before express.json() to preserve raw body)
+|--------------------------------------------------------------------------
+*/
+app.use("/api/webhook", webhookRoutes);
 
 /*
 |--------------------------------------------------------------------------
@@ -34,10 +66,10 @@ app.use(helmet());
 app.use(
   cors({
     origin: [
-      "https://lc-auth-frontend.vercel.app",
+      "https://maangco.com",
+      "https://www.maangco.com",
       "http://localhost:5173",
       "http://localhost:3000",
-      "https://prep-doc-sigma.vercel.app",
     ],
     credentials: true,
   }),
@@ -62,22 +94,12 @@ app.use(cookieParser());
 
 /*
 |--------------------------------------------------------------------------
-|  "/" test Route
+| Health Check
 |--------------------------------------------------------------------------
 */
 
-// app.get("/", (req, res) => {
-//   return res.status(200).json({
-//     success: true,
-//     message: "Authentication API Running 🚀",
-//   });
-// });
-
 app.get("/", (req, res) => {
-  res.send(`
-    <h1>Authentication API</h1>
-    <p>Server is running successfully.</p>
-  `);
+  res.status(200).json({ success: true, message: "MAANGco API is running 🚀" });
 });
 
 /*
@@ -87,20 +109,8 @@ app.get("/", (req, res) => {
 */
 
 app.use("/api", authRoutes);
+app.use("/api/progress", progressRoute);
 app.use("/subscription", subscriptionRoute);
-
-/*
-|--------------------------------------------------------------------------
-| 404 Handler
-|--------------------------------------------------------------------------
-*/
-
-// app.use("*", (req, res) => {
-//   return res.status(404).json({
-//     success: false,
-//     message: "Route not found",
-//   });
-// });
 
 /*
 |--------------------------------------------------------------------------

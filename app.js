@@ -1,5 +1,6 @@
 // src/app.js
 
+import * as Sentry from "@sentry/node";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -21,6 +22,14 @@ import RoadmapDay from "./models/RoadmapDay.js";
 import { generalRateLimiter } from "./middlewares/authRateLimiter.js";
 import "./config/passport.js";
 import "./models/index.js";
+
+if (process.env.SENTRY_DSN) {
+  Sentry.init({
+    dsn: process.env.SENTRY_DSN,
+    environment: process.env.NODE_ENV || "production",
+    tracesSampleRate: 0.2,
+  });
+}
 
 const app = express();
 
@@ -148,6 +157,10 @@ app.use("/subscription", subscriptionRoute);
 | Global Error Handler
 |--------------------------------------------------------------------------
 */
+
+if (process.env.SENTRY_DSN) {
+  app.use(Sentry.expressErrorHandler());
+}
 
 app.use((err, req, res, next) => {
   console.error(err);

@@ -24,6 +24,7 @@ import {
   changePassword,
   getMe,
   googleAuthCallback,
+  googleOneTap,
 } from "../controllers/authController.js";
 
 const router = express.Router();
@@ -65,6 +66,8 @@ router.get("/me", protect, getMe);
 | Google OAuth
 |--------------------------------------------------------------------------
 */
+
+router.post("/google/one-tap", authRateLimiter, googleOneTap);
 
 router.get(
   "/google",

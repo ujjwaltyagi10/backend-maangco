@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
+import { OAuth2Client } from "google-auth-library";
 import User from "../models/User.js";
 import Subscription from "../models/Subscription.js";
 import sendMail from "../utils/sendMail.js";
@@ -10,6 +11,8 @@ import {
 
 import hashToken from "../utils/hashToken.js";
 import jwt from "jsonwebtoken";
+
+const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 
 export const signup = async (req, res) => {
@@ -1133,5 +1136,73 @@ export const refreshAccessToken = async (req, res) => {
       success: false,
       message: "Refresh token expired",
     });
+  }
+};
+
+export const googleOneTap = async (req, res) => {
+  try {
+    const { credential } = req.body;
+    if (!credential) {
+      return res.status(400).json({ success: false, message: "Missing credential" });
+    }
+
+    const ticket = await googleClient.verifyIdToken({
+      idToken: credential,
+      audience: process.env.GOOGLE_CLIENT_ID,
+    });
+
+    const payload = ticket.getPayload();
+    const { email, given_name, family_name, sub: googleId } = payload;
+
+    let user = await User.findOne({ where: { email } });
+
+    if (user) {
+      if (!user.google_id) {
+        await user.update({ google_id: googleId });
+      }
+    } else {
+      user = await User.create({
+        first_name: given_name,
+        last_name: family_name || "",
+        email,
+        google_id: googleId,
+        provider: "google",
+        is_email_verified: true,
+      });
+    }
+
+    const accessToken = generateAccessToken(user);
+    const refreshToken = generateRefreshToken(user);
+    const hashedRefreshToken = hashToken(refreshToken);
+
+    await user.update({
+      is_email_verified: true,
+      refresh_token_hash: hashedRefreshToken,
+      refresh_token_expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      last_login_at: new Date(),
+    });
+
+    res.cookie("refreshToken", refreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "none",
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+
+    return res.status(200).json({
+      success: true,
+      accessToken,
+      user: {
+        id: user.id,
+        first_name: user.first_name,
+        last_name: user.last_name,
+        email: user.email,
+        role: user.role,
+        provider: user.provider,
+      },
+    });
+  } catch (error) {
+    console.error("Google One Tap error:", error);
+    return res.status(401).json({ success: false, message: "Invalid Google credential" });
   }
 };

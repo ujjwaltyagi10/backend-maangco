@@ -232,17 +232,18 @@ router.post("/verify", protect, validate(verifySubscriptionSchema), async (req, 
 
     const user = await User.findByPk(req.user.id);
 
-    await sendMail({
-      to: user.email,
-      subject: `✅ Subscription Activated — LCAuth`,
-      html: `
+    try {
+      await sendMail({
+        to: user.email,
+        subject: `✅ Subscription Activated — LCAuth`,
+        html: `
 <div style="max-width:600px;margin:auto;background:#ffffff;border-radius:12px;border:1px solid #e5e5e5;font-family:Arial,sans-serif;overflow:hidden;box-shadow:0 4px 20px rgba(0,0,0,0.06);">
   <div style="background:#111827;padding:25px;text-align:center;color:#ffffff;">
-    <h2 style="margin:0;font-size:22px;">🎉 Subscription Activated</h2>
-    <p style="margin:6px 0 0;font-size:14px;opacity:0.85;">Welcome to LCAuth</p>
+    <h2 style="margin:0;font-size:22px;">Subscription Activated</h2>
+    <p style="margin:6px 0 0;font-size:14px;opacity:0.85;">Welcome to MAANGco</p>
   </div>
   <div style="padding:25px;">
-    <p style="font-size:14px;">Hi <strong>${user.name}</strong>,</p>
+    <p style="font-size:14px;">Hi <strong>${user.first_name}</strong>,</p>
     <p style="font-size:14px;line-height:1.6;">Your subscription has been successfully activated.</p>
   </div>
   <div style="padding:0 25px 25px;">
@@ -253,10 +254,13 @@ router.post("/verify", protect, validate(verifySubscriptionSchema), async (req, 
     </table>
   </div>
   <div style="padding:20px;text-align:center;font-size:12px;color:#888;background:#f9fafb;">
-    This is an automated confirmation from <strong>LCAuth</strong>. Please do not reply.
+    This is an automated confirmation from <strong>MAANGco</strong>. Please do not reply.
   </div>
 </div>`,
-    });
+      });
+    } catch (mailErr) {
+      console.error("Subscription confirmation email failed:", mailErr.message);
+    }
 
     return res.json({ success: true });
   } catch (error) {

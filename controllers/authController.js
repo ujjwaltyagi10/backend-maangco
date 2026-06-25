@@ -1206,3 +1206,161 @@ export const googleOneTap = async (req, res) => {
     return res.status(401).json({ success: false, message: "Invalid Google credential" });
   }
 };
+
+// ─── OTP Auth ────────────────────────────────────────────────────────────────
+
+export const sendOtp = async (req, res) => {
+  try {
+    const { email } = req.body;
+
+    if (!email) {
+      return res.status(400).json({ success: false, message: "Email is required" });
+    }
+
+    // Rate-limit: max one OTP every 60 seconds
+    let user = await User.findOne({ where: { email } });
+    if (user && user.otp_last_sent_at) {
+      const secondsSinceLast = (Date.now() - new Date(user.otp_last_sent_at).getTime()) / 1000;
+      if (secondsSinceLast < 60) {
+        const wait = Math.ceil(60 - secondsSinceLast);
+        return res.status(429).json({
+          success: false,
+          message: `Please wait ${wait}s before requesting another code`,
+        });
+      }
+    }
+
+    // Generate a 6-digit OTP
+    const otp = String(Math.floor(100000 + Math.random() * 900000));
+    const otpHash = crypto.createHash("sha256").update(otp).digest("hex");
+    const otpExpires = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+
+    if (!user) {
+      // First-time user — create account with email only
+      const emailPrefix = email.split("@")[0].replace(/[^a-zA-Z0-9]/g, "") || "User";
+      user = await User.create({
+        email,
+        first_name: emailPrefix,
+        last_name: "",
+        provider: "email",
+        is_email_verified: false,
+        otp_hash: otpHash,
+        otp_expires: otpExpires,
+        otp_attempts: 0,
+        otp_last_sent_at: new Date(),
+      });
+    } else {
+      await user.update({
+        otp_hash: otpHash,
+        otp_expires: otpExpires,
+        otp_attempts: 0,
+        otp_last_sent_at: new Date(),
+      });
+    }
+
+    await sendMail({
+      to: email,
+      subject: "Your MAANGco login code",
+      html: `
+        <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:480px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e5e5;border-top:3px solid #c87c4a">
+          <div style="padding:36px 36px 28px">
+            <h2 style="margin:0 0 10px;font-size:24px;font-weight:700;color:#111">Your login code</h2>
+            <p style="margin:0 0 28px;color:#666;font-size:15px;line-height:1.6">Use this code to sign in to MAANGco. It expires in <strong style="color:#111">10 minutes</strong>.</p>
+            <div style="background:#faf7f4;border:1px solid #e8ddd4;border-radius:12px;padding:28px 16px;text-align:center;margin-bottom:28px">
+              <div style="letter-spacing:14px;font-size:40px;font-weight:800;color:#c87c4a">${otp}</div>
+            </div>
+            <p style="margin:0;color:#999;font-size:13px;line-height:1.6">If you didn't request this code, you can safely ignore this email. This code will expire automatically.</p>
+          </div>
+          <div style="padding:16px 36px;background:#f9f9f9;border-top:1px solid #eeeeee">
+            <p style="margin:0;font-size:12px;color:#bbb;text-align:center">© 2025 MAANGco · Interview Prep Platform</p>
+          </div>
+        </div>
+      `,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "OTP sent to your email",
+    });
+  } catch (error) {
+    console.error("Send OTP error:", error);
+    return res.status(500).json({ success: false, message: "Something went wrong" });
+  }
+};
+
+export const verifyOtp = async (req, res) => {
+  try {
+    const { email, otp } = req.body;
+
+    if (!email || !otp) {
+      return res.status(400).json({ success: false, message: "Email and OTP are required" });
+    }
+
+    const user = await User.findOne({ where: { email } });
+
+    if (!user || !user.otp_hash || !user.otp_expires) {
+      return res.status(400).json({ success: false, message: "No OTP found. Request a new one." });
+    }
+
+    // Check expiry
+    if (new Date() > new Date(user.otp_expires)) {
+      await user.update({ otp_hash: null, otp_expires: null, otp_attempts: 0 });
+      return res.status(400).json({ success: false, message: "OTP expired. Request a new one." });
+    }
+
+    // Check attempts (max 5)
+    if (user.otp_attempts >= 5) {
+      await user.update({ otp_hash: null, otp_expires: null, otp_attempts: 0 });
+      return res.status(400).json({ success: false, message: "Too many attempts. Request a new OTP." });
+    }
+
+    // Verify hash
+    const otpHash = crypto.createHash("sha256").update(otp).digest("hex");
+    if (otpHash !== user.otp_hash) {
+      await user.increment("otp_attempts");
+      const remaining = 5 - (user.otp_attempts + 1);
+      return res.status(400).json({
+        success: false,
+        message: remaining > 0 ? `Incorrect code. ${remaining} attempt${remaining !== 1 ? "s" : ""} left.` : "Too many attempts. Request a new OTP.",
+      });
+    }
+
+    // OTP valid — clear it and issue tokens
+    const refreshToken = generateRefreshToken(user);
+    const accessToken = generateAccessToken(user);
+    const hashedRefresh = hashToken(refreshToken);
+
+    await user.update({
+      otp_hash: null,
+      otp_expires: null,
+      otp_attempts: 0,
+      is_email_verified: true,
+      refresh_token_hash: hashedRefresh,
+      refresh_token_expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      last_login_at: new Date(),
+    });
+
+    res.cookie("refreshToken", refreshToken, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Login successful",
+      accessToken,
+      user: {
+        id: user.id,
+        first_name: user.first_name,
+        last_name: user.last_name,
+        email: user.email,
+        role: user.role,
+      },
+    });
+  } catch (error) {
+    console.error("Verify OTP error:", error);
+    return res.status(500).json({ success: false, message: "Something went wrong" });
+  }
+};

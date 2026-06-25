@@ -19,7 +19,7 @@ async function startServer() {
 
     await sequelize.authenticate();
 
-    console.log("✅ PostgreSQL Connected Successfully");
+    console.log("PostgreSQL Connected Successfully");
     // Only sync new tables — existing tables (users, subscriptions) are already correct.
     // Catch "already exists" (42P07) errors — Sequelize doesn't use IF NOT EXISTS for indexes.
     try {
@@ -28,7 +28,7 @@ async function startServer() {
       if (err.parent?.code !== "42P07") throw err;
     }
 
-    console.log("✅ Database Synced Successfully");
+    console.log("Database Synced Successfully");
 
     /*
     |--------------------------------------------------------------------------
@@ -37,7 +37,7 @@ async function startServer() {
     */
 
     const server = app.listen(PORT, () => {
-      console.log(`🚀 Server running on http://localhost:${PORT}`);
+      console.log(`Server running on http://localhost:${PORT}`);
     });
 
     /*
@@ -47,17 +47,17 @@ async function startServer() {
     */
 
     process.on("SIGINT", async () => {
-      console.log("🛑 Server shutting down...");
+      console.log("Server shutting down...");
 
       await sequelize.close();
 
       server.close(() => {
-        console.log("✅ Server Closed");
+        console.log("Server closed");
         process.exit(0);
       });
     });
   } catch (error) {
-    console.error("❌ Server Startup Failed");
+    console.error("Server startup failed");
     console.error(error);
 
     process.exit(1);

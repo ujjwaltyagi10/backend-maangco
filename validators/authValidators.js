@@ -42,3 +42,12 @@ export const changePasswordSchema = z
     message: "New password must differ from current password",
     path: ["newPassword"],
   });
+
+export const sendOtpSchema = z.object({
+  email: z.string().email("Invalid email address").max(255).toLowerCase().trim(),
+});
+
+export const verifyOtpSchema = z.object({
+  email: z.string().email("Invalid email address").max(255).toLowerCase().trim(),
+  otp: z.string().length(6, "OTP must be 6 digits").regex(/^\d{6}$/, "OTP must be numeric"),
+});

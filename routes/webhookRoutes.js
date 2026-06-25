@@ -151,15 +151,8 @@ router.post(
   async (req, res) => {
     const requestId = crypto.randomUUID();
 
-    console.log("=========================================");
-    console.log(`[WEBHOOK HIT] ID: ${requestId}`);
-    console.log(`[WEBHOOK HIT] Time: ${new Date().toISOString()}`);
-    console.log(`[WEBHOOK HIT] Headers:`, JSON.stringify(req.headers, null, 2));
-    console.log("=========================================");
-
     try {
       const signature = req.headers["x-razorpay-signature"];
-      console.log(`[SIGNATURE] Received: ${signature}`);
 
       /*
       =========================================
@@ -171,15 +164,9 @@ router.post(
         .update(req.body)
         .digest("hex");
 
-      console.log(`[SIGNATURE] Expected: ${expectedSignature}`);
-      console.log(`[SIGNATURE] Match: ${expectedSignature === signature}`);
-
       if (expectedSignature !== signature) {
-        console.warn(`[SIGNATURE] ❌ INVALID SIGNATURE — rejecting webhook`);
         return res.status(400).json({ message: "Invalid signature" });
       }
-
-      console.log(`[SIGNATURE] ✅ Valid`);
 
       /*
       =========================================
@@ -187,27 +174,14 @@ router.post(
       =========================================
       */
       const body = JSON.parse(req.body.toString());
-      console.log(
-        `[PAYLOAD] Raw Razorpay Body:`,
-        JSON.stringify(body, null, 2),
-      );
-
       const event = body.event;
       const payload = body.payload?.subscription?.entity;
 
-      console.log(`[EVENT] Type: ${event}`);
-      console.log(
-        `[PAYLOAD] Subscription Entity:`,
-        JSON.stringify(payload, null, 2),
-      );
-
       if (!payload) {
-        console.warn(`[PAYLOAD] ❌ No subscription entity found in payload`);
         return res.status(400).json({ message: "No payload" });
       }
 
       const razorpaySubscriptionId = payload.id;
-      console.log(`[DB] Looking up subscription: ${razorpaySubscriptionId}`);
 
       // const subscription = await Subscription.findOne({
       //   where: { razorpaySubscriptionId },
@@ -225,11 +199,6 @@ router.post(
       });
 
       if (!subscription) {
-        console.warn(
-          `[DB] ⚠️ Subscription NOT found in DB: ${razorpaySubscriptionId}`,
-        );
-
-        // ✅ CREATE FALLBACK RECORD (IMPORTANT)
         const newSub = await Subscription.create({
           userId: payload.notes?.userId,
           razorpaySubscriptionId,
@@ -238,16 +207,9 @@ router.post(
           status: payload.status || "active",
         });
 
-        console.log(`[DB] ✅ Created missing subscription from webhook`);
-
-        // 👉 IMPORTANT: continue processing using this new record
         subscription = newSub;
       }
 
-      console.log(
-        `[DB] ✅ Subscription found:`,
-        JSON.stringify(subscription.toJSON(), null, 2),
-      );
 
       const now = new Date();
       const beforeUpdate = { ...subscription.toJSON() };
@@ -257,7 +219,6 @@ router.post(
       EVENT HANDLING
       =========================================
       */
-      console.log(`[EVENT] Handling: ${event}`);
 
       switch (event) {
         // case "subscription.activated":
@@ -328,27 +289,14 @@ router.post(
             const grace = new Date(subscription.currentEnd);
             grace.setDate(grace.getDate() + 3);
             subscription.graceUntil = grace;
-            console.log(
-              `[GRACE] Grace period set until: ${grace.toISOString()}`,
-            );
           }
 
           subscription.statusReason = "active_payment";
 
-          // ✅ ADD THIS BLOCK ↓
-  // If this activation is a reactivation, cancel the old halted row.
-  // A normal new signup won't have any halted row, so this is a no-op for them.
-  const cancelledCount = await Subscription.update(
-    { status: "cancelled", statusReason: "replaced_by_reactivation" },
-    {
-      where: {
-        userId: subscription.userId,
-        status: "halted",
-      },
-    }
-  );
-  console.log(`[REACTIVATE] Halted subs cancelled: ${cancelledCount[0]}`);
-  // ✅ ADD THIS BLOCK ↑
+          await Subscription.update(
+            { status: "cancelled", statusReason: "replaced_by_reactivation" },
+            { where: { userId: subscription.userId, status: "halted" } }
+          );
 
           const nextRenewal = subscription.currentEnd
             ? new Date(subscription.currentEnd).toDateString()
@@ -393,9 +341,6 @@ router.post(
             const grace = new Date(subscription.currentEnd);
             grace.setDate(grace.getDate() + 3);
             subscription.graceUntil = grace;
-            console.log(
-              `[GRACE] Grace period set until: ${grace.toISOString()}`,
-            );
           }
 
           subscription.statusReason = "active_payment";
@@ -605,7 +550,6 @@ router.post(
           break;
 
         default:
-          console.warn(`[EVENT] ⚠️ Unhandled event type: ${event}`);
           break;
       }
 
@@ -620,23 +564,10 @@ router.post(
         }
       }
 
-      console.log(
-        `[DB UPDATE] Fields changed:`,
-        JSON.stringify(changes, null, 2),
-      );
-
       await subscription.save();
-      console.log(`[DB UPDATE] ✅ Subscription saved successfully`);
-
-      console.log("=========================================");
-      console.log(`[WEBHOOK DONE] ID: ${requestId} | Event: ${event}`);
-      console.log("=========================================");
-
       return res.json({ status: "ok" });
     } catch (error) {
-      console.error(`[ERROR] Webhook ID: ${requestId}`);
-      console.error(`[ERROR] Message: ${error.message}`);
-      console.error(`[ERROR] Stack:`, error.stack);
+      console.error("Webhook error:", error.message);
       return res.status(500).json({ message: "Webhook failed" });
     }
   },

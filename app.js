@@ -163,11 +163,14 @@ if (process.env.SENTRY_DSN) {
 }
 
 app.use((err, req, res, next) => {
-  console.error(err);
+  console.error("Unhandled error:", err.message);
 
-  return res.status(err.statusCode || 500).json({
+  const status = err.statusCode || err.status || 500;
+  const isClientError = status >= 400 && status < 500;
+
+  return res.status(status).json({
     success: false,
-    message: err.message || "Internal Server Error",
+    message: isClientError ? (err.message || "Bad request") : "Something went wrong",
   });
 });
 

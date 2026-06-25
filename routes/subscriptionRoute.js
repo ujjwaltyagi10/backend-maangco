@@ -174,9 +174,6 @@ router.post("/verify", protect, validate(verifySubscriptionSchema), async (req, 
       razorpay.payments.fetch(razorpay_payment_id),
     ]);
 
-    console.log("rzSub:", JSON.stringify(rzSub, null, 2));
-    console.log("rzPayment:", JSON.stringify(rzPayment, null, 2));
-
     // Fetch DB row to get billing cycle
     const subRow = await Subscription.findOne({
       where: { razorpaySubscriptionId: razorpay_subscription_id },

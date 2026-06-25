@@ -13,7 +13,7 @@ const APP_URL = process.env.CLIENT_URL || "https://maangco.vercel.app";
 async function notify(userId, subject, html) {
   try {
     const user = await User.findByPk(userId, {
-      attributes: ["name", "email"],
+      attributes: ["first_name", "email"],
     });
     if (user) {
       await sendMail({ to: user.email, subject, html });

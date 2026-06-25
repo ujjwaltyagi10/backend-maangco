@@ -54,9 +54,9 @@ const _dbInit = sequelize
     syncTable(RoadmapWeek),
     syncTable(RoadmapDay),
   ]))
-  .then(() => console.log("✅ Database ready"))
+  .then(() => console.log("Database ready"))
   .catch((err) => {
-    console.error("❌ Database init failed:", err.message);
+    console.error("Database init failed:", err.message);
     throw err;
   });
 
@@ -127,7 +127,7 @@ app.use(cookieParser());
 */
 
 app.get("/", (req, res) => {
-  res.status(200).json({ success: true, message: "MAANGco API is running 🚀" });
+  res.status(200).json({ success: true, message: "MAANGco API is running" });
 });
 
 app.get("/api/health", async (req, res) => {

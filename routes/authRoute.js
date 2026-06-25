@@ -4,23 +4,16 @@ import { authRateLimiter } from "../middlewares/authRateLimiter.js";
 import { protect } from "../middlewares/authMiddleware.js";
 import validate from "../middlewares/validate.js";
 import {
-  signupSchema,
-  loginSchema,
-  forgotPasswordSchema,
-  resetPasswordSchema,
-  resendVerificationSchema,
+  sendOtpSchema,
+  verifyOtpSchema,
   changePasswordSchema,
 } from "../validators/authValidators.js";
 
 import {
-  signup,
-  verifyEmail,
-  resendVerificationEmail,
-  login,
+  sendOtp,
+  verifyOtp,
   logout,
   refreshAccessToken,
-  forgotPassword,
-  resetPassword,
   changePassword,
   getMe,
   googleAuthCallback,
@@ -31,21 +24,13 @@ const router = express.Router();
 
 /*
 |--------------------------------------------------------------------------
-| Public Routes
+| OTP Auth Routes
 |--------------------------------------------------------------------------
 */
 
-router.post("/signup", authRateLimiter, validate(signupSchema), signup);
+router.post("/send-otp", authRateLimiter, validate(sendOtpSchema), sendOtp);
 
-router.post("/login", authRateLimiter, validate(loginSchema), login);
-
-router.get("/verify-email/:token", verifyEmail);
-
-router.post("/resend-verification-email", authRateLimiter, validate(resendVerificationSchema), resendVerificationEmail);
-
-router.post("/forgot-password", authRateLimiter, validate(forgotPasswordSchema), forgotPassword);
-
-router.post("/reset-password/:token", authRateLimiter, validate(resetPasswordSchema), resetPassword);
+router.post("/verify-otp", authRateLimiter, validate(verifyOtpSchema), verifyOtp);
 
 router.post("/refresh-token", refreshAccessToken);
 

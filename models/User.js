@@ -87,7 +87,26 @@ const User = sequelize.define(
       allowNull: true,
     },
 
-    
+    otp_hash: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+
+    otp_expires: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
+
+    otp_attempts: {
+      type: DataTypes.INTEGER,
+      defaultValue: 0,
+    },
+
+    otp_last_sent_at: {
+      type: DataTypes.DATE,
+      allowNull: true,
+    },
+
   },
   {
     tableName: "users",

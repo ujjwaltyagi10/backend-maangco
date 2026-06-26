@@ -11,6 +11,7 @@ import { paymentRateLimiter } from "../middlewares/authRateLimiter.js";
 import validate from "../middlewares/validate.js";
 import { createSubscriptionSchema, verifySubscriptionSchema } from "../validators/subscriptionValidators.js";
 import sendMail from "../utils/sendMail.js";
+import PaymentEvent from "../models/PaymentEvent.js";
 
 const router = express.Router();
 
@@ -64,7 +65,7 @@ router.post("/create", protect, paymentRateLimiter, validate(createSubscriptionS
     if (!user) return res.status(404).json({ error: "User not found" });
 
     const prefill = {
-      name: user.name,
+      name: `${user.first_name} ${user.last_name}`.trim(),
       email: user.email,
       contact: user.phone || "",
     };
@@ -110,7 +111,7 @@ router.post("/create", protect, paymentRateLimiter, validate(createSubscriptionS
       plan_id: planId,
       total_count: totalCount,
       customer_notify: 1,
-      customer_id: user.razorpayCustomerId || undefined, // if you've stored it
+      customer_id: user.razorpay_customer_id || undefined,
       notes: { userId, plan, billing },
     });
 
@@ -217,12 +218,13 @@ router.post("/verify", protect, validate(verifySubscriptionSchema), async (req, 
       },
     });
 
+    const customerId = rzSub.customer_id || rzPayment.customer_id || null;
+
     // Activate
     await Subscription.update(
       {
         status: "active",
-        // razorpayCustomerId: rzSub.customer_id,
-        razorpayCustomerId: rzSub.customer_id || rzPayment.customer_id || null,
+        razorpayCustomerId: customerId,
         currentStart,
         currentEnd,
         chargeAt,
@@ -231,6 +233,30 @@ router.post("/verify", protect, validate(verifySubscriptionSchema), async (req, 
     );
 
     const user = await User.findByPk(req.user.id);
+
+    // Persist customer ID on user for future subscriptions
+    if (customerId && !user.razorpay_customer_id) {
+      await user.update({ razorpay_customer_id: customerId });
+    }
+
+    // Log the payment for billing history
+    try {
+      await PaymentEvent.findOrCreate({
+        where: { razorpayPaymentId: razorpay_payment_id },
+        defaults: {
+          subscriptionId: subRow.id,
+          userId: req.user.id,
+          razorpayPaymentId: razorpay_payment_id,
+          razorpaySubscriptionId: razorpay_subscription_id,
+          amount: rzPayment.amount,
+          currency: rzPayment.currency || "INR",
+          status: rzPayment.status,
+          eventType: "subscription.activated",
+        },
+      });
+    } catch (paymentEventErr) {
+      console.error("[PAYMENT_EVENT] Failed to log:", paymentEventErr.message);
+    }
 
     try {
       await sendMail({
@@ -279,33 +305,44 @@ router.post("/verify", protect, validate(verifySubscriptionSchema), async (req, 
 GET MY SUBSCRIPTION
 ====================================================
 */
-// router.get("/me", protect, async (req, res) => {
-//   try {
-//     const sub = await Subscription.findOne({
-//       where: { userId: req.user.id },
-//       order: [["createdAt", "DESC"]],
-//     });
+router.get("/me", protect, async (req, res) => {
+  try {
+    const sub = await Subscription.findOne({
+      where: { userId: req.user.id, status: "active" },
+      order: [["createdAt", "DESC"]],
+    });
 
-//     if (!sub) return res.json({ subscription: null });
+    if (!sub) {
+      return res.json({ subscription: null, isActive: false });
+    }
 
-//     const isActive =
-//       sub.status === "active" &&
-//       (!sub.currentEnd || new Date(sub.currentEnd) > new Date());
+    const now = new Date();
+    const isActive =
+      sub.status === "active" &&
+      sub.currentEnd &&
+      new Date(sub.currentEnd) > now;
 
-//     return res.json({
-//       subscription: {
-//         plan: sub.plan,
-//         billing: sub.billing,
-//         status: sub.status,
-//         isActive,
-//         expiresAt: sub.currentEnd,
-//       },
-//     });
-//   } catch (error) {
-//     console.error("Get subscription error:", error.message);
-//     return res.status(500).json({ error: "Server error" });
-//   }
-// });
+    const inGrace =
+      !isActive &&
+      sub.graceUntil &&
+      new Date(sub.graceUntil) > now;
+
+    return res.json({
+      subscription: {
+        plan: sub.plan,
+        billing: sub.billing,
+        status: sub.status,
+        isActive: isActive || inGrace,
+        inGrace: !!inGrace,
+        expiresAt: sub.currentEnd,
+        graceUntil: sub.graceUntil || null,
+      },
+    });
+  } catch (error) {
+    console.error("Get subscription error:", error.message);
+    return res.status(500).json({ error: "Server error" });
+  }
+});
 
 
 
@@ -335,7 +372,7 @@ router.post("/reactivate", protect, async (req, res) => {
     if (!user) return res.status(404).json({ error: "User not found" });
 
     const prefill = {
-      name: user.name,
+      name: `${user.first_name} ${user.last_name}`.trim(),
       email: user.email,
       contact: user.phone || "",
     };
@@ -393,7 +430,7 @@ router.post("/reactivate", protect, async (req, res) => {
       plan_id: planId,
       total_count: totalCount,
       customer_notify: 1,
-      customer_id: user.razorpayCustomerId || undefined,
+      customer_id: user.razorpay_customer_id || undefined,
       notes: { userId, plan: sub.plan, billing: sub.billing },
     });
 

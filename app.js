@@ -19,6 +19,7 @@ import SystemDesignQuestion from "./models/SystemDesignQuestion.js";
 import FrontendQuestion from "./models/FrontendQuestion.js";
 import RoadmapWeek from "./models/RoadmapWeek.js";
 import RoadmapDay from "./models/RoadmapDay.js";
+import PaymentEvent from "./models/PaymentEvent.js";
 import { generalRateLimiter } from "./middlewares/authRateLimiter.js";
 import "./config/passport.js";
 import "./models/index.js";
@@ -53,6 +54,7 @@ const _dbInit = sequelize
     syncTable(FrontendQuestion),
     syncTable(RoadmapWeek),
     syncTable(RoadmapDay),
+    syncTable(PaymentEvent),
   ]))
   .then(() => console.log("Database ready"))
   .catch((err) => {

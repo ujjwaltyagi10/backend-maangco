@@ -29,8 +29,8 @@ passport.use(
 
         // ✅ Brand new user via Google — set provider: "google" only here
         user = await User.create({
-          first_name: profile.name.givenName,
-          last_name: profile.name.familyName,
+          first_name: profile.name.givenName || email.split("@")[0],
+          last_name: profile.name.familyName || "",
           email,
           google_id: profile.id,
           provider: "google",

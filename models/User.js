@@ -107,6 +107,16 @@ const User = sequelize.define(
       allowNull: true,
     },
 
+    razorpay_customer_id: {
+      type: DataTypes.STRING,
+      allowNull: true,
+    },
+
+    phone: {
+      type: DataTypes.STRING(20),
+      allowNull: true,
+    },
+
   },
   {
     tableName: "users",

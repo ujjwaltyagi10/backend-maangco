@@ -2,6 +2,7 @@ import express from "express";
 import crypto from "crypto";
 import Subscription from "../models/Subscription.js";
 import User from "../models/User.js";
+import PaymentEvent from "../models/PaymentEvent.js";
 import sendMail from "../utils/sendMail.js";
 
 const router = express.Router();
@@ -176,6 +177,7 @@ router.post(
       const body = JSON.parse(req.body.toString());
       const event = body.event;
       const payload = body.payload?.subscription?.entity;
+      const paymentPayload = body.payload?.payment?.entity;
 
       if (!payload) {
         return res.status(400).json({ message: "No payload" });
@@ -183,31 +185,23 @@ router.post(
 
       const razorpaySubscriptionId = payload.id;
 
-      // const subscription = await Subscription.findOne({
-      //   where: { razorpaySubscriptionId },
-      // });
-
-      // if (!subscription) {
-      //   console.warn(
-      //     `[DB] ⚠️ Subscription NOT found in DB: ${razorpaySubscriptionId}`,
-      //   );
-      //   return res.json({ status: "ok" });
-      // }
-
       let subscription = await Subscription.findOne({
         where: { razorpaySubscriptionId },
       });
 
       if (!subscription) {
-        const newSub = await Subscription.create({
-          userId: payload.notes?.userId,
+        const recoveredUserId = payload.notes?.userId;
+        if (!recoveredUserId) {
+          console.error(`[WEBHOOK] Cannot recover ${razorpaySubscriptionId}: missing userId in notes`);
+          return res.json({ status: "ok" });
+        }
+        subscription = await Subscription.create({
+          userId: recoveredUserId,
           razorpaySubscriptionId,
-          plan: payload.notes?.plan,
-          billing: payload.notes?.billing,
+          plan: payload.notes?.plan || "monthly",
+          billing: payload.notes?.billing || "monthly",
           status: payload.status || "active",
         });
-
-        subscription = newSub;
       }
 
 
@@ -321,6 +315,22 @@ router.post(
       ${primaryBtn(`${APP_URL}/dashboard`, "Go to dashboard")}`,
             ),
           );
+
+          if (paymentPayload?.id) {
+            PaymentEvent.findOrCreate({
+              where: { razorpayPaymentId: paymentPayload.id },
+              defaults: {
+                subscriptionId: subscription.id,
+                userId: subscription.userId,
+                razorpayPaymentId: paymentPayload.id,
+                razorpaySubscriptionId,
+                amount: paymentPayload.amount,
+                currency: paymentPayload.currency || "INR",
+                status: paymentPayload.status,
+                eventType: event,
+              },
+            }).catch((err) => console.error("[PAYMENT_EVENT] activated log failed:", err.message));
+          }
           break;
         }
 
@@ -368,6 +378,22 @@ router.post(
       ${primaryBtn(`${APP_URL}/settings`, "View billing details")}`,
             ),
           );
+
+          if (paymentPayload?.id) {
+            PaymentEvent.findOrCreate({
+              where: { razorpayPaymentId: paymentPayload.id },
+              defaults: {
+                subscriptionId: subscription.id,
+                userId: subscription.userId,
+                razorpayPaymentId: paymentPayload.id,
+                razorpaySubscriptionId,
+                amount: paymentPayload.amount,
+                currency: paymentPayload.currency || "INR",
+                status: paymentPayload.status,
+                eventType: event,
+              },
+            }).catch((err) => console.error("[PAYMENT_EVENT] charged log failed:", err.message));
+          }
           break;
         }
 

@@ -3,14 +3,23 @@ import Subscription from "./Subscription.js";
 import UserProgress from "./UserProgress.js";
 import RoadmapWeek from "./RoadmapWeek.js";
 import RoadmapDay from "./RoadmapDay.js";
+import PaymentEvent from "./PaymentEvent.js";
 
-// User <-> Subscription (one-to-one)
-User.hasOne(Subscription, { foreignKey: "userId", as: "subscription", onDelete: "CASCADE", onUpdate: "CASCADE" });
+// User <-> Subscription (one-to-many — users can have subscription history)
+User.hasMany(Subscription, { foreignKey: "userId", as: "subscriptions", onDelete: "CASCADE", onUpdate: "CASCADE" });
 Subscription.belongsTo(User, { foreignKey: "userId", as: "user", onDelete: "CASCADE", onUpdate: "CASCADE" });
 
 // User <-> UserProgress (one-to-many)
 User.hasMany(UserProgress, { foreignKey: "userId", as: "progress", onDelete: "CASCADE" });
 UserProgress.belongsTo(User, { foreignKey: "userId", as: "user" });
+
+// Subscription <-> PaymentEvent (one-to-many)
+Subscription.hasMany(PaymentEvent, { foreignKey: "subscriptionId", as: "payments", onDelete: "CASCADE" });
+PaymentEvent.belongsTo(Subscription, { foreignKey: "subscriptionId", as: "subscription" });
+
+// User <-> PaymentEvent (one-to-many)
+User.hasMany(PaymentEvent, { foreignKey: "userId", as: "payments", onDelete: "CASCADE" });
+PaymentEvent.belongsTo(User, { foreignKey: "userId", as: "user" });
 
 // RoadmapWeek <-> RoadmapDay
 RoadmapWeek.hasMany(RoadmapDay, { foreignKey: "weekId", as: "days" });
@@ -20,6 +29,7 @@ export {
   User,
   Subscription,
   UserProgress,
+  PaymentEvent,
   RoadmapWeek,
   RoadmapDay,
 };

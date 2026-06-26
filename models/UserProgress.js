@@ -12,6 +12,11 @@ const UserProgress = sequelize.define(
     userId: {
       type: DataTypes.UUID,
       allowNull: false,
+      references: {
+        model: "users",
+        key: "id",
+      },
+      onDelete: "CASCADE",
     },
     questionType: {
       type: DataTypes.ENUM("dsa", "system_design", "frontend", "roadmap"),

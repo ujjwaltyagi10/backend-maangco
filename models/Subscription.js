@@ -130,6 +130,7 @@ const Subscription = sequelize.define(
     },
   },
   {
+    tableName: "subscriptions",
     timestamps: true,
     indexes: [
       {

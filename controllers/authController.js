@@ -1107,7 +1107,7 @@ export const refreshAccessToken = async (req, res) => {
       });
     }
 
-    const decoded = jwt.verify(refreshToken, process.env.REFRESH_TOKEN_SECRET);
+    const decoded = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET);
 
     const hashedRefreshToken = hashToken(refreshToken);
 

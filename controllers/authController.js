@@ -598,7 +598,7 @@ export const login = async (req, res) => {
     // ==========================
     res.cookie("refreshToken", refreshToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: true,
       sameSite: "strict",
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
@@ -680,7 +680,7 @@ export const googleAuthCallback = async (req, res) => {
 
     res.cookie("refreshToken", refreshToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: true,
       sameSite: "strict",
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
@@ -1127,6 +1127,22 @@ export const refreshAccessToken = async (req, res) => {
 
     const accessToken = generateAccessToken(user);
 
+    // Rotate refresh token so the 7-day window slides on each use
+    const newRefreshToken = generateRefreshToken(user);
+    const hashedNewRefreshToken = hashToken(newRefreshToken);
+
+    await user.update({
+      refresh_token_hash: hashedNewRefreshToken,
+      refresh_token_expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+    });
+
+    res.cookie("refreshToken", newRefreshToken, {
+      httpOnly: true,
+      secure: true,
+      sameSite: "strict",
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+
     return res.status(200).json({
       success: true,
       accessToken,
@@ -1184,8 +1200,8 @@ export const googleOneTap = async (req, res) => {
 
     res.cookie("refreshToken", refreshToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "none",
+      secure: true,
+      sameSite: "strict",
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
 
@@ -1342,7 +1358,7 @@ export const verifyOtp = async (req, res) => {
 
     res.cookie("refreshToken", refreshToken, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: true,
       sameSite: "strict",
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });

@@ -97,21 +97,37 @@ router.post("/create", protect, paymentRateLimiter, validate(createSubscriptionS
     }
 
     // Resolve plan ID
-    
+
     const planId = PLAN_IDS[plan];
     if (!planId) {
       return res.status(400).json({ error: "Plan not found" });
     }
 
+    // Ensure Razorpay customer exists — idempotent, returns existing if email already registered
+    let rzCustomerId = user.razorpay_customer_id;
+    if (!rzCustomerId) {
+      try {
+        const customer = await razorpay.customers.create({
+          name: `${user.first_name} ${user.last_name}`.trim(),
+          email: user.email,
+          contact: user.phone || undefined,
+          fail_existing: "0",
+        });
+        rzCustomerId = customer.id;
+        await user.update({ razorpay_customer_id: rzCustomerId });
+      } catch (customerErr) {
+        console.error("[RAZORPAY] Customer create failed:", customerErr.message);
+      }
+    }
+
     // 12 monthly cycles = 1 year
     const totalCount = plan === "monthly" ? 120 : 10;
-
 
     const rzSub = await razorpay.subscriptions.create({
       plan_id: planId,
       total_count: totalCount,
       customer_notify: 1,
-      customer_id: user.razorpay_customer_id || undefined,
+      customer_id: rzCustomerId || undefined,
       notes: { userId, plan, billing },
     });
 
@@ -170,10 +186,13 @@ router.post("/verify", protect, validate(verifySubscriptionSchema), async (req, 
       return res.status(400).json({ error: "Invalid payment signature" });
     }
 
-    const [rzSub, rzPayment] = await Promise.all([
+    const [rzSub, rzPayment, user] = await Promise.all([
       razorpay.subscriptions.fetch(razorpay_subscription_id),
       razorpay.payments.fetch(razorpay_payment_id),
+      User.findByPk(req.user.id),
     ]);
+
+    if (!user) return res.status(404).json({ error: "User not found" });
 
     // Fetch DB row to get billing cycle
     const subRow = await Subscription.findOne({
@@ -218,7 +237,22 @@ router.post("/verify", protect, validate(verifySubscriptionSchema), async (req, 
       },
     });
 
-    const customerId = rzSub.customer_id || rzPayment.customer_id || null;
+    let customerId = rzSub.customer_id || rzPayment.customer_id || null;
+
+    // Razorpay doesn't always return customer_id — create/find by email as safety net
+    if (!customerId) {
+      try {
+        const customer = await razorpay.customers.create({
+          name: `${user.first_name} ${user.last_name}`.trim(),
+          email: user.email,
+          contact: user.phone || undefined,
+          fail_existing: "0",
+        });
+        customerId = customer.id;
+      } catch (customerErr) {
+        console.error("[RAZORPAY] Customer create/find failed:", customerErr.message);
+      }
+    }
 
     // Activate
     await Subscription.update(
@@ -231,8 +265,6 @@ router.post("/verify", protect, validate(verifySubscriptionSchema), async (req, 
       },
       { where: { razorpaySubscriptionId: razorpay_subscription_id } },
     );
-
-    const user = await User.findByPk(req.user.id);
 
     // Persist customer ID on user for future subscriptions
     if (customerId && !user.razorpay_customer_id) {
@@ -422,7 +454,23 @@ router.post("/reactivate", protect, async (req, res) => {
       return res.status(400).json({ error: "Plan not found" });
     }
 
-    
+    // Ensure Razorpay customer exists
+    let rzCustomerId = user.razorpay_customer_id;
+    if (!rzCustomerId) {
+      try {
+        const customer = await razorpay.customers.create({
+          name: `${user.first_name} ${user.last_name}`.trim(),
+          email: user.email,
+          contact: user.phone || undefined,
+          fail_existing: "0",
+        });
+        rzCustomerId = customer.id;
+        await user.update({ razorpay_customer_id: rzCustomerId });
+      } catch (customerErr) {
+        console.error("[RAZORPAY] Customer create failed:", customerErr.message);
+      }
+    }
+
     const totalCount = sub.plan === "monthly" ? 120 : 10;
 
     // 5. Create fresh Razorpay subscription
@@ -430,7 +478,7 @@ router.post("/reactivate", protect, async (req, res) => {
       plan_id: planId,
       total_count: totalCount,
       customer_notify: 1,
-      customer_id: user.razorpay_customer_id || undefined,
+      customer_id: rzCustomerId || undefined,
       notes: { userId, plan: sub.plan, billing: sub.billing },
     });
 

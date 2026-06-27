@@ -13,6 +13,15 @@ import hashToken from "../utils/hashToken.js";
 import jwt from "jsonwebtoken";
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+const isProduction = process.env.NODE_ENV === "production";
+
+const refreshCookieOptions = {
+  httpOnly: true,
+  secure: isProduction,
+  sameSite: isProduction ? "none" : "lax",
+  maxAge: 7 * 24 * 60 * 60 * 1000,
+  path: "/",
+};
 
 
 export const signup = async (req, res) => {
@@ -596,12 +605,7 @@ export const login = async (req, res) => {
     // ==========================
     // Set Cookie
     // ==========================
-    res.cookie("refreshToken", refreshToken, {
-      httpOnly: true,
-      secure: true,
-      sameSite: "strict",
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
+    res.cookie("refreshToken", refreshToken, refreshCookieOptions);
 
     // ==========================
     // Success Response
@@ -678,12 +682,7 @@ export const googleAuthCallback = async (req, res) => {
       last_login_at: new Date(),
     });
 
-    res.cookie("refreshToken", refreshToken, {
-      httpOnly: true,
-      secure: true,
-      sameSite: "strict",
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
+    res.cookie("refreshToken", refreshToken, refreshCookieOptions);
 
     return res.redirect(
       buildRedirectUrl({
@@ -738,7 +737,11 @@ export const logout = async (req, res) => {
       });
     }
 
-    res.clearCookie("refreshToken");
+    res.clearCookie("refreshToken", {
+      path: "/",
+      sameSite: refreshCookieOptions.sameSite,
+      secure: refreshCookieOptions.secure,
+    });
 
     return res.status(200).json({
       success: true,
@@ -1136,12 +1139,7 @@ export const refreshAccessToken = async (req, res) => {
       refresh_token_expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
     });
 
-    res.cookie("refreshToken", newRefreshToken, {
-      httpOnly: true,
-      secure: true,
-      sameSite: "strict",
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
+    res.cookie("refreshToken", newRefreshToken, refreshCookieOptions);
 
     return res.status(200).json({
       success: true,
@@ -1198,12 +1196,7 @@ export const googleOneTap = async (req, res) => {
       last_login_at: new Date(),
     });
 
-    res.cookie("refreshToken", refreshToken, {
-      httpOnly: true,
-      secure: true,
-      sameSite: "strict",
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
+    res.cookie("refreshToken", refreshToken, refreshCookieOptions);
 
     return res.status(200).json({
       success: true,
@@ -1356,12 +1349,7 @@ export const verifyOtp = async (req, res) => {
       last_login_at: new Date(),
     });
 
-    res.cookie("refreshToken", refreshToken, {
-      httpOnly: true,
-      secure: true,
-      sameSite: "strict",
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
+    res.cookie("refreshToken", refreshToken, refreshCookieOptions);
 
     return res.status(200).json({
       success: true,

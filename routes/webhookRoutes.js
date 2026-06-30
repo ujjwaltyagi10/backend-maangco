@@ -8,7 +8,7 @@ import sendMail from "../utils/sendMail.js";
 const router = express.Router();
 
 const WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET;
-const APP_URL = process.env.CLIENT_URL || "https://maangco.vercel.app";
+const APP_URL = process.env.CLIENT_URL;
 
 // ── Fire-and-forget email helper ──────────────────────────────
 async function notify(userId, subject, html) {

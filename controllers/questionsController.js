@@ -1,4 +1,5 @@
-import { Op, fn, col, literal } from "sequelize";
+import { Op, literal } from "sequelize";
+import sequelize from "../config/database.js";
 import DsaQuestion from "../models/DsaQuestion.js";
 import SystemDesignQuestion from "../models/SystemDesignQuestion.js";
 import FrontendQuestion from "../models/FrontendQuestion.js";
@@ -38,21 +39,27 @@ const DSA_COMPANY_META = {
 |--------------------------------------------------------------------------
 */
 
+// Effective frequency for a single company tag: prefer the more recent
+// 30-day signal, fall back to the 3-month one, else 0.
+function effectiveFreq(freq) {
+  if (!freq) return 0;
+  return freq.last30d ?? freq.last3m ?? 0;
+}
+
 export const getDsaCompanies = async (req, res) => {
   try {
-    const rows = await DsaQuestion.findAll({
-      attributes: [[fn("DISTINCT", col("company")), "company"]],
-      raw: true,
-    });
+    // Companies now live as keys inside each row's companyFrequencies JSONB
+    // rather than as a column, since a row is one question, not one
+    // (company, question) pair — pull the distinct key set directly.
+    const [rows] = await sequelize.query(
+      `SELECT DISTINCT jsonb_object_keys("companyFrequencies") AS company FROM dsa_questions ORDER BY 1`,
+    );
 
-    const companies = rows
-      .map((r) => r.company)
-      .sort()
-      .map((name) => ({
-        id: name.toLowerCase().replace(/\s+/g, "-"),
-        name,
-        accent: DSA_COMPANY_META[name]?.accent || "#888888",
-      }));
+    const companies = rows.map(({ company: name }) => ({
+      id: name.toLowerCase().replace(/\s+/g, "-"),
+      name,
+      accent: DSA_COMPANY_META[name]?.accent || "#888888",
+    }));
 
     res.set("Cache-Control", "public, max-age=86400");
     return res.json({ success: true, companies });
@@ -64,40 +71,81 @@ export const getDsaCompanies = async (req, res) => {
 
 export const getDsaGrouped = async (req, res) => {
   try {
-    const rows = await DsaQuestion.findAll({
-      order: [["frequency", "DESC"], ["leetcodeId", "ASC"]],
-      raw: true,
-    });
+    const rows = await DsaQuestion.findAll({ raw: true });
 
-    // Group by company
+    // Unpivot: each row can be tagged to many companies, so it appears once
+    // per company it's tagged to (with that company's own frequency window).
     const companyMap = new Map();
     for (const q of rows) {
-      if (!companyMap.has(q.company)) {
-        companyMap.set(q.company, {
-          id: q.company.toLowerCase().replace(/\s+/g, "-"),
-          name: q.company,
-          accent: DSA_COMPANY_META[q.company]?.accent || "#888888",
-          questions: [],
+      const companyFreqs = q.companyFrequencies || {};
+      for (const [companyName, freq] of Object.entries(companyFreqs)) {
+        if (!companyMap.has(companyName)) {
+          companyMap.set(companyName, {
+            id: companyName.toLowerCase().replace(/\s+/g, "-"),
+            name: companyName,
+            accent: DSA_COMPANY_META[companyName]?.accent || "#888888",
+            questions: [],
+          });
+        }
+        companyMap.get(companyName).questions.push({
+          id: q.questionFrontendId,
+          number: Number(q.questionFrontendId),
+          title: q.title,
+          titleSlug: q.titleSlug,
+          difficulty: q.difficulty,
+          topicTags: q.topicTags || [],
+          frequency: freq,
         });
       }
-      companyMap.get(q.company).questions.push({
-        id: q.id,
-        number: q.leetcodeId,
-        title: q.title,
-        difficulty: q.difficulty,
-        frequency: q.frequency,
-        tags: q.tags || [],
-        url: q.url,
+    }
+
+    for (const company of companyMap.values()) {
+      company.questions.sort((a, b) => {
+        const diff = effectiveFreq(b.frequency) - effectiveFreq(a.frequency);
+        return diff !== 0 ? diff : a.number - b.number;
       });
     }
 
-    const companies = Array.from(companyMap.values());
+    const companies = Array.from(companyMap.values()).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
 
     res.set("Cache-Control", "public, max-age=3600");
     return res.json({ success: true, companies });
   } catch (err) {
     console.error("getDsaGrouped error:", err);
     return res.status(500).json({ success: false, message: "Failed to load DSA data" });
+  }
+};
+
+// Powers the "All companies" view directly from the precomputed
+// globalFrequency/companyFrequencies on each row — no client-side dedup
+// or re-scoring needed, the seed step already did that math once.
+export const getDsaAll = async (req, res) => {
+  try {
+    const rows = await DsaQuestion.findAll({ raw: true });
+
+    const questions = rows
+      .map((q) => ({
+        id: q.questionFrontendId,
+        number: Number(q.questionFrontendId),
+        title: q.title,
+        titleSlug: q.titleSlug,
+        difficulty: q.difficulty,
+        topicTags: q.topicTags || [],
+        globalFrequency: q.globalFrequency,
+        frequencyData: {
+          companiesAsked: q.companiesAsked,
+          companyFrequencies: q.companyFrequencies || {},
+        },
+      }))
+      .sort((a, b) => effectiveFreq(b.globalFrequency) - effectiveFreq(a.globalFrequency));
+
+    res.set("Cache-Control", "public, max-age=3600");
+    return res.json({ success: true, questions });
+  } catch (err) {
+    console.error("getDsaAll error:", err);
+    return res.status(500).json({ success: false, message: "Failed to load DSA catalog" });
   }
 };
 
@@ -111,7 +159,10 @@ export const getDsaQuestions = async (req, res) => {
       const companyName = Object.keys(DSA_COMPANY_META).find(
         (n) => n.toLowerCase().replace(/\s+/g, "-") === company,
       );
-      if (companyName) where.company = companyName;
+      // JSONB key-exists check — question must be tagged to this company.
+      if (companyName) {
+        where[Op.and] = [literal(`"companyFrequencies" ? '${companyName.replace(/'/g, "''")}'`)];
+      }
     }
 
     if (difficulty && difficulty !== "all") {
@@ -125,7 +176,14 @@ export const getDsaQuestions = async (req, res) => {
     if (tags) {
       const tagList = tags.split(",").map((t) => t.trim()).filter(Boolean);
       if (tagList.length > 0) {
-        where.tags = { [Op.overlap]: tagList };
+        where[Op.and] = [
+          ...(where[Op.and] || []),
+          literal(
+            tagList
+              .map((t) => `"topicTags" @> '[{"slug":"${t.replace(/'/g, "''")}"}]'`)
+              .join(" OR "),
+          ),
+        ];
       }
     }
 
@@ -133,7 +191,7 @@ export const getDsaQuestions = async (req, res) => {
 
     const { count, rows } = await DsaQuestion.findAndCountAll({
       where,
-      order: [["frequency", "DESC"], ["leetcodeId", "ASC"]],
+      order: [["questionFrontendId", "ASC"]],
       limit: Number(limit),
       offset,
       raw: true,

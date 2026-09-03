@@ -6,6 +6,7 @@
  *   node --experimental-strip-types --import ./scripts/asset-mock-loader.mjs ./scripts/seed.mjs
  */
 
+import fs from "fs";
 import path from "path";
 import { fileURLToPath, pathToFileURL } from "url";
 import dotenv from "dotenv";
@@ -13,6 +14,7 @@ dotenv.config();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FRONTEND_SRC = path.resolve(__dirname, "../../prepDoc/src");
+const AUGUST_DATA_ROOT = path.resolve(__dirname, "../../AugustData");
 
 // ── path-alias shim (@/ → FRONTEND_SRC/) ─────────────────────
 // Node can't resolve @/ aliases. We monkeypatch by importing files directly.
@@ -26,18 +28,76 @@ async function importTs(relPath) {
 console.log("📦 Loading frontend data files...");
 
 // system-design.ts and frontend.ts don't import images — safe to import directly.
-// dsa.ts imports images which are handled by asset-mock-loader.mjs.
-const [sdMod, feMod, dsaMod] = await Promise.all([
+const [sdMod, feMod] = await Promise.all([
   importTs("data/system-design.ts"),
   importTs("data/frontend.ts"),
-  importTs("data/dsa.ts"),
 ]);
 
 const systemDesignQuestions = sdMod.systemDesignQuestions;
 const { roadmapWeeks, frontendQuestions } = feMod;
-const dsaCompanies = dsaMod.dsaCompanies; // exported array of DsaCompany
 
-console.log(`✅ Loaded: ${systemDesignQuestions.length} SD questions, ${frontendQuestions.length} FE questions, ${dsaCompanies.length} DSA companies`);
+console.log(`✅ Loaded: ${systemDesignQuestions.length} SD questions, ${frontendQuestions.length} FE questions`);
+
+// ── Load DSA data from AugustData/all (both timeframes) ────────
+console.log("📦 Loading AugustData/all (30-days + 3-months)...");
+
+function loadAllTimeframe(label) {
+  const filePath = path.join(AUGUST_DATA_ROOT, "all", `${label}.json`);
+  const raw = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+  return raw.data.favoriteQuestionList.questions;
+}
+
+const all30d = loadAllTimeframe("30-days");
+const all3m = loadAllTimeframe("3-months");
+console.log(`✅ Loaded: ${all30d.length} questions (30-days), ${all3m.length} questions (3-months)`);
+
+// Merge the two timeframe-scoped "all" catalogs into one canonical catalog —
+// one row per questionFrontendId, each company's frequency carrying both
+// windows: { last30d, last3m }, either possibly null if absent from that
+// timeframe's file.
+const dsaCatalog = new Map();
+
+function mergeTimeframe(questions, windowKey) {
+  for (const q of questions) {
+    const fid = q.questionFrontendId;
+    let entry = dsaCatalog.get(fid);
+    if (!entry) {
+      entry = {
+        questionFrontendId: fid,
+        title: q.title,
+        titleSlug: q.titleSlug,
+        difficulty: q.difficulty,
+        topicTags: q.topicTags,
+        globalFrequency: { last30d: null, last3m: null },
+        companyFrequencies: {},
+      };
+      dsaCatalog.set(fid, entry);
+    }
+    entry.globalFrequency[windowKey] = q.globalFrequency;
+    for (const [company, freq] of Object.entries(q.frequencyData.companyFrequencies)) {
+      if (!entry.companyFrequencies[company]) {
+        entry.companyFrequencies[company] = { last30d: null, last3m: null };
+      }
+      entry.companyFrequencies[company][windowKey] = freq;
+    }
+  }
+}
+
+mergeTimeframe(all30d, "last30d");
+mergeTimeframe(all3m, "last3m");
+
+const dsaRows = Array.from(dsaCatalog.values()).map((entry) => [
+  entry.questionFrontendId,
+  entry.title,
+  entry.titleSlug,
+  entry.difficulty,
+  JSON.stringify(entry.topicTags),
+  JSON.stringify(entry.globalFrequency),
+  JSON.stringify(entry.companyFrequencies),
+  Object.keys(entry.companyFrequencies).length,
+]);
+
+console.log(`✅ Merged DSA catalog: ${dsaRows.length} unique questions`);
 
 // ── Connect to DB ─────────────────────────────────────────────
 import pg from "pg";
@@ -52,20 +112,29 @@ const sequelize = new Sequelize(
 await sequelize.authenticate();
 console.log("✅ DB connected");
 
-// ── Create tables if they don't exist ────────────────────────
+// ── Rebuild dsa_questions for the new canonical-catalog schema ─
+// This is a one-time migration cutover, not the ongoing refresh pattern:
+// the old schema (one row per company+question pair) is incompatible with
+// the new one (one row per question, companies as JSONB keys), so it has to
+// be dropped and recreated rather than altered. A future monthly data
+// refresh should NOT repeat this drop — it should just re-run the INSERT
+// below (which upserts by questionFrontendId) against the already-correct
+// schema.
+console.log("⚠️  Dropping and recreating dsa_questions for the new schema...");
+await sequelize.query(`DROP TABLE IF EXISTS dsa_questions;`);
 await sequelize.query(`
-  CREATE TABLE IF NOT EXISTS dsa_questions (
-    id VARCHAR(120) PRIMARY KEY,
-    "leetcodeId" INT NOT NULL,
-    company VARCHAR(100) NOT NULL,
+  CREATE TABLE dsa_questions (
+    "questionFrontendId" VARCHAR(20) PRIMARY KEY,
     title TEXT NOT NULL,
+    "titleSlug" VARCHAR(200) NOT NULL,
     difficulty VARCHAR(10) NOT NULL,
-    frequency INT DEFAULT 0,
-    tags TEXT[] DEFAULT '{}',
-    url TEXT
+    "topicTags" JSONB DEFAULT '[]',
+    "globalFrequency" JSONB DEFAULT '{"last30d":null,"last3m":null}',
+    "companyFrequencies" JSONB DEFAULT '{}',
+    "companiesAsked" INT DEFAULT 0
   );
-  CREATE INDEX IF NOT EXISTS dsa_questions_company ON dsa_questions(company);
   CREATE INDEX IF NOT EXISTS dsa_questions_difficulty ON dsa_questions(difficulty);
+  CREATE INDEX IF NOT EXISTS dsa_questions_companies_asked ON dsa_questions("companiesAsked");
 
   CREATE TABLE IF NOT EXISTS sd_questions (
     id VARCHAR(30) PRIMARY KEY,
@@ -110,40 +179,31 @@ console.log("✅ Tables ready");
 
 // ── Seed DSA questions ────────────────────────────────────────
 console.log("🌱 Seeding DSA questions...");
-// Flatten all questions; generate a unique id per (company, leetcodeId) pair
-const allDsaRows = dsaCompanies.flatMap((company) =>
-  company.questions.map((q) => [
-    q.id,
-    q.number,
-    company.name,
-    q.title,
-    q.difficulty,
-    q.frequency,
-    `{${(q.tags ?? []).map((t) => `"${t.replace(/"/g, '\\"')}"`).join(",")}}`,
-    q.url,
-  ]),
-);
-// Deduplicate by id (first occurrence wins) — same question can appear in multiple company lists
-const dsaRowMap = new Map(allDsaRows.map((r) => [r[0], r]));
-const uniqueDsaRows = Array.from(dsaRowMap.values());
 
 const DSA_CHUNK = 500;
-for (let i = 0; i < uniqueDsaRows.length; i += DSA_CHUNK) {
-  const chunk = uniqueDsaRows.slice(i, i + DSA_CHUNK);
+for (let i = 0; i < dsaRows.length; i += DSA_CHUNK) {
+  const chunk = dsaRows.slice(i, i + DSA_CHUNK);
   const placeholders = chunk.map((_, idx) => {
-    const base = idx * 8;
-    return `($${base+1},$${base+2},$${base+3},$${base+4},$${base+5},$${base+6},$${base+7},$${base+8})`;
+    const b = idx * 8;
+    return `($${b+1},$${b+2},$${b+3},$${b+4},$${b+5}::jsonb,$${b+6}::jsonb,$${b+7}::jsonb,$${b+8})`;
   }).join(",");
-  const values = chunk.flat();
   await sequelize.query(
-    `INSERT INTO dsa_questions (id,"leetcodeId",company,title,difficulty,frequency,tags,url)
+    `INSERT INTO dsa_questions
+       ("questionFrontendId",title,"titleSlug",difficulty,"topicTags","globalFrequency","companyFrequencies","companiesAsked")
      VALUES ${placeholders}
-     ON CONFLICT (id) DO UPDATE SET frequency=EXCLUDED.frequency, tags=EXCLUDED.tags`,
-    { bind: values },
+     ON CONFLICT ("questionFrontendId") DO UPDATE SET
+       title=EXCLUDED.title,
+       "titleSlug"=EXCLUDED."titleSlug",
+       difficulty=EXCLUDED.difficulty,
+       "topicTags"=EXCLUDED."topicTags",
+       "globalFrequency"=EXCLUDED."globalFrequency",
+       "companyFrequencies"=EXCLUDED."companyFrequencies",
+       "companiesAsked"=EXCLUDED."companiesAsked"`,
+    { bind: chunk.flat() },
   );
-  process.stdout.write(`\r  DSA: ${Math.min(i + DSA_CHUNK, uniqueDsaRows.length)}/${uniqueDsaRows.length}`);
+  process.stdout.write(`\r  DSA: ${Math.min(i + DSA_CHUNK, dsaRows.length)}/${dsaRows.length}`);
 }
-console.log(`\n✅ DSA: ${uniqueDsaRows.length} rows upserted`);
+console.log(`\n✅ DSA: ${dsaRows.length} rows upserted`);
 
 // ── Seed System Design questions ──────────────────────────────
 console.log("🌱 Seeding System Design questions...");

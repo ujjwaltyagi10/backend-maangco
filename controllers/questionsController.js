@@ -29,6 +29,7 @@ const DSA_COMPANY_META = {
   Pinterest: { accent: "#E60023" },
   Oracle: { accent: "#C74634" },
   Visa: { accent: "#1A1F71" },
+  LinkedIn: { accent: "#0A66C2" },
 };
 
 /*

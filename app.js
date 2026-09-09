@@ -12,6 +12,7 @@ import progressRoute from "./routes/progressRoute.js";
 import plansRoute from "./routes/plansRoute.js";
 import questionsRoute from "./routes/questionsRoute.js";
 import adminRoute from "./routes/adminRoute.js";
+import careerRoute from "./routes/careerRoute.js";
 import passport from "passport";
 import sequelize from "./config/database.js";
 import UserProgress from "./models/UserProgress.js";
@@ -157,6 +158,7 @@ app.use("/api/plans", plansRoute);
 app.use("/api/questions", questionsRoute);
 app.use("/subscription", subscriptionRoute);
 app.use("/api/admin", adminRoute);
+app.use("/api/careers", careerRoute);
 
 /*
 |--------------------------------------------------------------------------

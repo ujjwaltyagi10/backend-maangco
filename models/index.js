@@ -4,6 +4,7 @@ import UserProgress from "./UserProgress.js";
 import RoadmapWeek from "./RoadmapWeek.js";
 import RoadmapDay from "./RoadmapDay.js";
 import PaymentEvent from "./PaymentEvent.js";
+import CareerRole from "./CareerRole.js";
 
 // User <-> Subscription (one-to-many — users can have subscription history)
 User.hasMany(Subscription, { foreignKey: "userId", as: "subscriptions", onDelete: "CASCADE", onUpdate: "CASCADE" });
@@ -25,6 +26,10 @@ PaymentEvent.belongsTo(User, { foreignKey: "userId", as: "user" });
 RoadmapWeek.hasMany(RoadmapDay, { foreignKey: "weekId", as: "days" });
 RoadmapDay.belongsTo(RoadmapWeek, { foreignKey: "weekId", as: "week" });
 
+// User <-> CareerRole (one-to-many — who posted a given role)
+User.hasMany(CareerRole, { foreignKey: "createdBy", as: "careerRoles" });
+CareerRole.belongsTo(User, { foreignKey: "createdBy", as: "creator" });
+
 export {
   User,
   Subscription,
@@ -32,4 +37,5 @@ export {
   PaymentEvent,
   RoadmapWeek,
   RoadmapDay,
+  CareerRole,
 };

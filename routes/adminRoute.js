@@ -10,6 +10,7 @@ import {
   listSd, createSd, updateSd, deleteSd,
   listFe, createFe, updateFe, deleteFe,
   listRoadmap, createWeek, updateWeek, deleteWeek, createDay, updateDay, deleteDay,
+  listCareerRoles, createCareerRole, updateCareerRole, deleteCareerRole,
 } from "../controllers/adminController.js";
 
 const router = express.Router();
@@ -31,6 +32,12 @@ router.put("/subscriptions/:id",      requireSupport, updateSubscription);  // s
 router.post("/subscriptions/manual",  requireMaster,  createManualSubscription);
 
 router.get("/payments", requireSupport, listPayments);
+
+// ── Career roles (HR/ops content — support + master) ──────────────────
+router.get("/careers",         requireSupport, listCareerRoles);
+router.post("/careers",        requireSupport, createCareerRole);
+router.put("/careers/:id",     requireSupport, updateCareerRole);
+router.delete("/careers/:id",  requireSupport, deleteCareerRole);
 
 // ── Content Editor + Master (study data) ─────────────────────────────
 router.get("/questions/dsa",        requireContent, listDsa);

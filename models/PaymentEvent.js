@@ -63,6 +63,22 @@ const PaymentEvent = sequelize.define(
       allowNull: true,
       // subscription.activated, subscription.charged
     },
+
+    discountSource: {
+      type: DataTypes.STRING(20),
+      allowNull: true,
+      // grant, coupon, campaign — null when no discount applied
+    },
+
+    discountValue: {
+      type: DataTypes.DECIMAL(10, 2),
+      allowNull: true,
+    },
+
+    couponCode: {
+      type: DataTypes.STRING(50),
+      allowNull: true,
+    },
   },
   {
     tableName: "payment_events",

@@ -3,6 +3,7 @@ import { z } from "zod";
 export const createSubscriptionSchema = z.object({
   plan: z.enum(["monthly", "yearly"], { message: "Plan must be monthly or yearly" }),
   billing: z.enum(["monthly", "yearly"]).optional(),
+  couponCode: z.string().trim().max(50).optional(),
 });
 
 export const verifySubscriptionSchema = z.object({

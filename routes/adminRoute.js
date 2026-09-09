@@ -12,6 +12,11 @@ import {
   listRoadmap, createWeek, updateWeek, deleteWeek, createDay, updateDay, deleteDay,
   listCareerRoles, createCareerRole, updateCareerRole, deleteCareerRole,
 } from "../controllers/adminController.js";
+import {
+  grantUserDiscount, listUserDiscounts,
+  listCoupons, createCoupon, updateCoupon, deleteCoupon,
+  listCampaigns, createCampaign, updateCampaign, deleteCampaign,
+} from "../controllers/discountAdminController.js";
 
 const router = express.Router();
 
@@ -32,6 +37,22 @@ router.put("/subscriptions/:id",      requireSupport, updateSubscription);  // s
 router.post("/subscriptions/manual",  requireMaster,  createManualSubscription);
 
 router.get("/payments", requireSupport, listPayments);
+
+// ── Discounts — personal grants (support + master) ─────────────────────
+router.post("/discounts/grant",         requireSupport, grantUserDiscount);
+router.get("/discounts/user/:userId",   requireSupport, listUserDiscounts);
+
+// ── Discounts — coupons (support + master) ──────────────────────────────
+router.get("/coupons",         requireSupport, listCoupons);
+router.post("/coupons",        requireSupport, createCoupon);
+router.put("/coupons/:id",     requireSupport, updateCoupon);
+router.delete("/coupons/:id",  requireSupport, deleteCoupon);
+
+// ── Discounts — site-wide campaigns (master only — higher stakes) ──────
+router.get("/campaigns",         requireMaster, listCampaigns);
+router.post("/campaigns",        requireMaster, createCampaign);
+router.put("/campaigns/:id",     requireMaster, updateCampaign);
+router.delete("/campaigns/:id",  requireMaster, deleteCampaign);
 
 // ── Career roles (HR/ops content — support + master) ──────────────────
 router.get("/careers",         requireSupport, listCareerRoles);

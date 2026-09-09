@@ -12,6 +12,8 @@ import validate from "../middlewares/validate.js";
 import { createSubscriptionSchema, verifySubscriptionSchema } from "../validators/subscriptionValidators.js";
 import sendMail from "../utils/sendMail.js";
 import PaymentEvent from "../models/PaymentEvent.js";
+import { resolveDiscount, consumeDiscount } from "../services/discountService.js";
+import { getOrCreateDiscountedPlanId } from "../services/razorpayPlanService.js";
 
 const router = express.Router();
 
@@ -42,7 +44,7 @@ CREATE SUBSCRIPTION
 */
 router.post("/create", protect, paymentRateLimiter, validate(createSubscriptionSchema), async (req, res) => {
   try {
-    const { plan, billing } = req.body;
+    const { plan, billing, couponCode } = req.body;
     const userId = req.user.id;
 
     // Validate plan
@@ -70,35 +72,50 @@ router.post("/create", protect, paymentRateLimiter, validate(createSubscriptionS
       contact: user.phone || "",
     };
 
-    // Reuse any existing "created" row for this user + plan + billing
+    // Resolve the discount (if any) that applies to this checkout, per the
+    // campaign-overrides-everything / grant-vs-coupon precedence rule.
+    const discount = await resolveDiscount({ userId, plan, couponCode });
+
+    // Reuse any existing "created" row for this user + plan + billing — but only
+    // if it was created under the same discount context; otherwise the price it
+    // was charging is now stale (a coupon was typed in, or a sale started/ended).
     const existingCreated = await Subscription.findOne({
       where: { userId, plan, billing, status: "created" },
     });
 
     if (existingCreated) {
-      let rzSubReused = null;
-      try {
-        rzSubReused = await razorpay.subscriptions.fetch(
-          existingCreated.razorpaySubscriptionId,
-        );
-      } catch (_) {}
+      const cachedDiscount = existingCreated.metadata?.discount || null;
+      const sameDiscount = cachedDiscount?.source === discount?.source
+        && cachedDiscount?.sourceId === discount?.sourceId;
 
-      const reusableStatuses = ["created", "authenticated"];
+      if (sameDiscount) {
+        let rzSubReused = null;
+        try {
+          rzSubReused = await razorpay.subscriptions.fetch(
+            existingCreated.razorpaySubscriptionId,
+          );
+        } catch (_) {}
 
-      if (rzSubReused && reusableStatuses.includes(rzSubReused.status)) {
-        return res.status(201).json({
-          subscriptionId: existingCreated.razorpaySubscriptionId,
-          keyId: process.env.RAZORPAY_KEY_ID,
-          prefill, // ✅ now included
-        });
+        const reusableStatuses = ["created", "authenticated"];
+
+        if (rzSubReused && reusableStatuses.includes(rzSubReused.status)) {
+          return res.status(201).json({
+            subscriptionId: existingCreated.razorpaySubscriptionId,
+            keyId: process.env.RAZORPAY_KEY_ID,
+            prefill, // ✅ now included
+            discount,
+          });
+        }
       }
 
       await existingCreated.destroy();
     }
 
-    // Resolve plan ID
-
-    const planId = PLAN_IDS[plan];
+    // Resolve plan ID — the normal plan, unless a discount applies, in which case
+    // we mint (or reuse) a discounted sibling plan and charge that instead.
+    const planId = discount
+      ? await getOrCreateDiscountedPlanId({ basePlan: plan, discountType: discount.discountType, discountValue: discount.discountValue })
+      : PLAN_IDS[plan];
     if (!planId) {
       return res.status(400).json({ error: "Plan not found" });
     }
@@ -137,12 +154,14 @@ router.post("/create", protect, paymentRateLimiter, validate(createSubscriptionS
       plan,
       billing,
       status: "created",
+      metadata: discount ? { discount } : null,
     });
 
     return res.status(201).json({
       subscriptionId: rzSub.id,
       keyId: process.env.RAZORPAY_KEY_ID,
       prefill, // ← use the prefill const, not a new inline object
+      discount,
     });
   } catch (error) {
     console.error(
@@ -272,6 +291,7 @@ router.post("/verify", protect, validate(verifySubscriptionSchema), async (req, 
     }
 
     // Log the payment for billing history
+    const discount = subRow.metadata?.discount || null;
     try {
       await PaymentEvent.findOrCreate({
         where: { razorpayPaymentId: razorpay_payment_id },
@@ -284,10 +304,23 @@ router.post("/verify", protect, validate(verifySubscriptionSchema), async (req, 
           currency: rzPayment.currency || "INR",
           status: rzPayment.status,
           eventType: "subscription.activated",
+          discountSource: discount?.source || null,
+          discountValue: discount?.discountValue ?? null,
+          couponCode: discount?.couponCode || null,
         },
       });
     } catch (paymentEventErr) {
       console.error("[PAYMENT_EVENT] Failed to log:", paymentEventErr.message);
+    }
+
+    // Mark the coupon/grant as used — only now that payment is confirmed, so an
+    // abandoned checkout never burns a redemption.
+    if (discount) {
+      try {
+        await consumeDiscount(discount, { userId: req.user.id, subscriptionId: subRow.id });
+      } catch (discountErr) {
+        console.error("[DISCOUNT] Failed to consume:", discountErr.message);
+      }
     }
 
     try {

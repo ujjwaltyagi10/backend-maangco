@@ -1,11 +1,8 @@
 // src/server.js
 
 import dotenv from "dotenv";
-import app from "./app.js";
+import app, { dbReady } from "./app.js";
 import sequelize from "./config/database.js";
-import UserProgress from "./models/UserProgress.js";
-import CareerRole from "./models/CareerRole.js";
-import JobApplication from "./models/JobApplication.js";
 
 dotenv.config();
 
@@ -15,24 +12,16 @@ async function startServer() {
   try {
     /*
     |--------------------------------------------------------------------------
-    | Database Connection
+    | Database Connection + Schema Sync
     |--------------------------------------------------------------------------
+    | app.js owns the actual sync logic (it needs to run there regardless, since
+    | that's the code path Vercel uses) — server.js just waits for the same
+    | promise instead of duplicating the work, which used to race against it.
     */
 
-    await sequelize.authenticate();
+    await dbReady;
 
-    console.log("PostgreSQL Connected Successfully");
-    // Only sync new tables — existing tables (users, subscriptions) are already correct.
-    // Catch "already exists" (42P07) errors — Sequelize doesn't use IF NOT EXISTS for indexes.
-    try {
-      await UserProgress.sync();
-      await CareerRole.sync();
-      await JobApplication.sync();
-    } catch (err) {
-      if (err.parent?.code !== "42P07") throw err;
-    }
-
-    console.log("Database Synced Successfully");
+    console.log("Database ready");
 
     /*
     |--------------------------------------------------------------------------

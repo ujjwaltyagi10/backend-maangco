@@ -13,8 +13,10 @@ import plansRoute from "./routes/plansRoute.js";
 import questionsRoute from "./routes/questionsRoute.js";
 import adminRoute from "./routes/adminRoute.js";
 import careerRoute from "./routes/careerRoute.js";
+import discountRoute from "./routes/discountRoute.js";
 import passport from "passport";
 import sequelize from "./config/database.js";
+import { DataTypes } from "sequelize";
 import UserProgress from "./models/UserProgress.js";
 import DsaQuestion from "./models/DsaQuestion.js";
 import SystemDesignQuestion from "./models/SystemDesignQuestion.js";
@@ -22,6 +24,14 @@ import FrontendQuestion from "./models/FrontendQuestion.js";
 import RoadmapWeek from "./models/RoadmapWeek.js";
 import RoadmapDay from "./models/RoadmapDay.js";
 import PaymentEvent from "./models/PaymentEvent.js";
+import CareerRole from "./models/CareerRole.js";
+import JobApplication from "./models/JobApplication.js";
+import Coupon from "./models/Coupon.js";
+import CouponRedemption from "./models/CouponRedemption.js";
+import UserDiscount from "./models/UserDiscount.js";
+import Campaign from "./models/Campaign.js";
+import RazorpayPlanCache from "./models/RazorpayPlanCache.js";
+import { ensureColumns } from "./utils/dbSchema.js";
 import { generalRateLimiter } from "./middlewares/authRateLimiter.js";
 import "./config/passport.js";
 import "./models/index.js";
@@ -47,7 +57,9 @@ const syncTable = (model) =>
     if (err.parent?.code !== "42P07") throw err;
   });
 
-const _dbInit = sequelize
+// Exported so server.js can await the exact same init instead of running its
+// own separate sync — running both concurrently races to add the same columns.
+export const dbReady = sequelize
   .authenticate()
   .then(() => Promise.all([
     syncTable(UserProgress),
@@ -57,7 +69,23 @@ const _dbInit = sequelize
     syncTable(RoadmapWeek),
     syncTable(RoadmapDay),
     syncTable(PaymentEvent),
+    syncTable(CareerRole),
+    syncTable(Coupon),
+    syncTable(UserDiscount),
+    syncTable(Campaign),
+    syncTable(RazorpayPlanCache),
   ]))
+  // JobApplication references career_roles, CouponRedemption references coupons —
+  // sync these only after their parent tables exist, not concurrently with them.
+  .then(() => Promise.all([
+    syncTable(JobApplication),
+    syncTable(CouponRedemption),
+  ]))
+  .then(() => ensureColumns(sequelize, "payment_events", {
+    discount_source: { type: DataTypes.STRING(20), allowNull: true },
+    discount_value: { type: DataTypes.DECIMAL(10, 2), allowNull: true },
+    coupon_code: { type: DataTypes.STRING(50), allowNull: true },
+  }))
   .then(() => console.log("Database ready"))
   .catch((err) => {
     console.error("Database init failed:", err.message);
@@ -66,7 +94,7 @@ const _dbInit = sequelize
 
 app.use(async (req, res, next) => {
   try {
-    await _dbInit;
+    await dbReady;
     next();
   } catch {
     res.status(503).json({ success: false, message: "Service temporarily unavailable." });
@@ -159,6 +187,7 @@ app.use("/api/questions", questionsRoute);
 app.use("/subscription", subscriptionRoute);
 app.use("/api/admin", adminRoute);
 app.use("/api/careers", careerRoute);
+app.use("/api", discountRoute);
 
 /*
 |--------------------------------------------------------------------------

@@ -4,6 +4,8 @@ import dotenv from "dotenv";
 import app from "./app.js";
 import sequelize from "./config/database.js";
 import UserProgress from "./models/UserProgress.js";
+import CareerRole from "./models/CareerRole.js";
+import JobApplication from "./models/JobApplication.js";
 
 dotenv.config();
 
@@ -24,6 +26,8 @@ async function startServer() {
     // Catch "already exists" (42P07) errors — Sequelize doesn't use IF NOT EXISTS for indexes.
     try {
       await UserProgress.sync();
+      await CareerRole.sync();
+      await JobApplication.sync();
     } catch (err) {
       if (err.parent?.code !== "42P07") throw err;
     }

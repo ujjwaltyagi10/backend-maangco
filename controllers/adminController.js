@@ -3,6 +3,7 @@ import { randomUUID } from "crypto";
 import User from "../models/User.js";
 import Subscription from "../models/Subscription.js";
 import PaymentEvent from "../models/PaymentEvent.js";
+import CareerRole from "../models/CareerRole.js";
 import DsaQuestion from "../models/DsaQuestion.js";
 import SystemDesignQuestion from "../models/SystemDesignQuestion.js";
 import FrontendQuestion from "../models/FrontendQuestion.js";
@@ -514,6 +515,74 @@ export const deleteDay = async (req, res) => {
     await day.destroy();
     return res.json({ success: true, message: "Deleted" });
   } catch (err) {
+    return res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+/* ─────────────────────────────────────────────
+   CAREER ROLES — /career page listings
+───────────────────────────────────────────── */
+export const listCareerRoles = async (req, res) => {
+  try {
+    const rows = await CareerRole.findAll({ order: [["createdAt", "ASC"]] });
+    return res.json({ success: true, data: rows });
+  } catch (err) {
+    console.error("Admin listCareerRoles error:", err);
+    return res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+export const createCareerRole = async (req, res) => {
+  try {
+    const { title, type, experience, location, description, active } = req.body;
+    if (!title || !type || !location || !description) {
+      return res.status(400).json({ success: false, message: "title, type, location, and description are required" });
+    }
+
+    const role = await CareerRole.create({
+      title,
+      type,
+      experience: experience || null,
+      location,
+      description,
+      active: active ?? true,
+      createdBy: req.user.id,
+    });
+
+    return res.status(201).json({ success: true, data: role });
+  } catch (err) {
+    console.error("Admin createCareerRole error:", err);
+    return res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+export const updateCareerRole = async (req, res) => {
+  try {
+    const role = await CareerRole.findByPk(req.params.id);
+    if (!role) return res.status(404).json({ success: false, message: "Role not found" });
+
+    const allowed = ["title", "type", "experience", "location", "description", "active"];
+    const updates = {};
+    for (const key of allowed) {
+      if (req.body[key] !== undefined) updates[key] = req.body[key];
+    }
+
+    await role.update(updates);
+    return res.json({ success: true, data: role });
+  } catch (err) {
+    console.error("Admin updateCareerRole error:", err);
+    return res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+export const deleteCareerRole = async (req, res) => {
+  try {
+    const role = await CareerRole.findByPk(req.params.id);
+    if (!role) return res.status(404).json({ success: false, message: "Role not found" });
+    await role.destroy();
+    return res.json({ success: true, message: "Deleted" });
+  } catch (err) {
+    console.error("Admin deleteCareerRole error:", err);
     return res.status(500).json({ success: false, message: "Server error" });
   }
 };

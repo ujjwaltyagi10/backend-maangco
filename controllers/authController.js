@@ -11,6 +11,7 @@ import {
 
 import hashToken from "../utils/hashToken.js";
 import jwt from "jsonwebtoken";
+import { trackEvent, identifyUser } from "../utils/mixpanel.js";
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 const isProduction = process.env.NODE_ENV === "production";
@@ -124,6 +125,9 @@ export const signup = async (req, res) => {
 
       email_verification_expires: verificationExpiry,
     });
+
+    trackEvent("Sign Up Completed", user.id, { method: "email", email: user.email });
+    identifyUser(user.id, { $email: user.email, $first_name: user.first_name, $last_name: user.last_name, signup_method: "email" });
 
     // ==========================
     // Verification Link
@@ -1183,6 +1187,9 @@ export const googleOneTap = async (req, res) => {
         provider: "google",
         is_email_verified: true,
       });
+
+      trackEvent("Sign Up Completed", user.id, { method: "google", email: user.email });
+      identifyUser(user.id, { $email: user.email, $first_name: user.first_name, $last_name: user.last_name, signup_method: "google" });
     }
 
     const accessToken = generateAccessToken(user);

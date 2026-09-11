@@ -1,6 +1,7 @@
 import passport from "passport";
 import { Strategy as GoogleStrategy } from "passport-google-oauth20";
 import User from "../models/User.js";
+import { trackEvent, identifyUser } from "../utils/mixpanel.js";
 
 if (!process.env.GOOGLE_CLIENT_ID || !process.env.GOOGLE_CLIENT_SECRET) {
   console.warn("⚠️  Google OAuth not configured — GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET missing");
@@ -36,6 +37,9 @@ passport.use(
           provider: "google",
           is_email_verified: true,
         });
+
+        trackEvent("Sign Up Completed", user.id, { method: "google", email: user.email });
+        identifyUser(user.id, { $email: user.email, $first_name: user.first_name, $last_name: user.last_name, signup_method: "google" });
 
         return done(null, user);
       } catch (error) {

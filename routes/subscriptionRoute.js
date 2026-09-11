@@ -11,6 +11,7 @@ import { paymentRateLimiter } from "../middlewares/authRateLimiter.js";
 import validate from "../middlewares/validate.js";
 import { createSubscriptionSchema, verifySubscriptionSchema } from "../validators/subscriptionValidators.js";
 import sendMail from "../utils/sendMail.js";
+import { trackEvent } from "../utils/mixpanel.js";
 import PaymentEvent from "../models/PaymentEvent.js";
 import { resolveDiscount, consumeDiscount } from "../services/discountService.js";
 import { getOrCreateDiscountedPlanId } from "../services/razorpayPlanService.js";
@@ -312,6 +313,16 @@ router.post("/verify", protect, validate(verifySubscriptionSchema), async (req, 
     } catch (paymentEventErr) {
       console.error("[PAYMENT_EVENT] Failed to log:", paymentEventErr.message);
     }
+
+    trackEvent("Subscription Activated", req.user.id, {
+      plan: subRow.plan,
+      billing: subRow.billing,
+      amount: rzPayment.amount / 100,
+      currency: rzPayment.currency || "INR",
+      discountSource: discount?.source || null,
+      discountValue: discount?.discountValue ?? null,
+      couponCode: discount?.couponCode || null,
+    });
 
     // Mark the coupon/grant as used — only now that payment is confirmed, so an
     // abandoned checkout never burns a redemption.
